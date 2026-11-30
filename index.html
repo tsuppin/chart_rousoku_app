@@ -3016,7 +3016,8 @@ function initChart() {
       vertLine: { color: '#4a5070', labelBackgroundColor: '#2962ff', style: 2 },
       horzLine: { color: '#4a5070', labelBackgroundColor: '#2962ff', style: 2 },
     },
-    rightPriceScale: { borderColor: '#2a2e42', autoScale: true },
+    // 3チャートで右価格軸の幅を揃える（軸幅が違うとプロット領域の幅が変わり、ローソク足が横にずれて見える）
+    rightPriceScale: { borderColor: '#2a2e42', autoScale: true, minimumWidth: window.matchMedia('(max-width: 800px)').matches ? 64 : 72 },
     timeScale: {
       borderColor:    '#2a2e42',
       timeVisible:    true,
@@ -3227,8 +3228,11 @@ function applyViewMode(mode) {
     document.getElementById('btn-view-' + k)?.classList.toggle('on', on);
   }
   localStorage.setItem('viewMode', viewMode);
+  lastSyncedWMSpacing = -1; // 表示切替で再表示されたチャートにも日足の barSpacing を再適用
   resizeCharts();
   scrollKeepZoom();
+  // レイアウト確定後にもう一度同期（非表示→表示直後はサイズ未確定でずれるため）
+  requestAnimationFrame(() => { resizeCharts(); scrollKeepZoom(); });
 }
 
 /** ボタン押下: 日足/週足/月足を個別に表示・非表示（全て非表示にはしない） */
@@ -3717,7 +3721,7 @@ function updateVisibleRange() {
     // 画面幅から最適な barSpacing を直接計算
     const wrapEl = document.getElementById('chart-wrap');
     const wrapW = wrapEl ? wrapEl.clientWidth : window.innerWidth;
-    const priceScaleW = 62; // 右価格スケールの概算幅
+    const priceScaleW = window.matchMedia('(max-width: 800px)').matches ? 64 : 72; // 右価格スケール幅（minimumWidth と一致）
     const spacing = Math.max(MIN_BAR_SPACING, (wrapW - priceScaleW - 20) / winSize);
     currentBarSpacing = spacing;
 
