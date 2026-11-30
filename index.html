@@ -1879,7 +1879,12 @@ function createTradeLabelPrimitive(getLabelMap, getSeries) {
         if (!range) return;
 
         const from = Math.max(0, Math.floor(range.from) - 1);
-        const to = Math.min(Math.ceil(range.to) + 1, from + 3000, labelMap === tradeLabelsDaily ? cursor : Infinity);
+        const maxLabelIdx = labelMap === tradeLabelsDaily
+          ? cursor
+          : (labelMap === tradeLabelsWeekly
+              ? dailyIdxToSeriesPos(cursor, curWeekly, 'W')
+              : dailyIdxToSeriesPos(cursor, curMonthly, 'M'));
+        const to = Math.min(Math.ceil(range.to) + 1, from + 3000, maxLabelIdx);
 
         const fontPx = Math.max(9, Math.round(11 * verticalPixelRatio));
         ctx.save();
@@ -2414,16 +2419,18 @@ function evalBarSigns(idx) {
 }
 
 /** 注目バー(cursor)より右側の「めくり済みの未来バー」を背景色で覆い、cursor を常に最右に見せる（データ再構築なし・軽量） */
-function createFutureMaskPrimitive() {
+function createFutureMaskPrimitive(getTargetIdx) {
   let chartInst = null;
   let reqUpdate = null;
 
   const renderer = {
     draw(target) {
       if (!chartInst || !(cursor < maxCursor)) return;
+      const targetIdx = getTargetIdx();
+      if (targetIdx == null || targetIdx < 0) return;
       target.useBitmapCoordinateSpace(({ context: ctx, bitmapSize, horizontalPixelRatio }) => {
         const ts = chartInst.timeScale();
-        const x = ts.logicalToCoordinate(cursor);
+        const x = ts.logicalToCoordinate(targetIdx);
         if (x === null) return;
         const bs = ts.options().barSpacing || 6;
         const startX = Math.max(0, Math.round((x + bs / 2) * horizontalPixelRatio));
@@ -3141,8 +3148,10 @@ function initChart() {
     'M'
   ));
 
-  // --- cursor より右の未来バーを隠すマスク (ラベルより先にアタッチして背面に描画) ---
-  candleSeries.attachPrimitive(createFutureMaskPrimitive());
+  // --- cursor より右の未来バーを隠すマスク (日足・週足・月足すべてに適用、ラベルより先にアタッチして背面に描画) ---
+  candleSeries.attachPrimitive(createFutureMaskPrimitive(() => cursor));
+  candleSeriesW.attachPrimitive(createFutureMaskPrimitive(() => dailyIdxToSeriesPos(cursor, curWeekly, 'W')));
+  candleSeriesM.attachPrimitive(createFutureMaskPrimitive(() => dailyIdxToSeriesPos(cursor, curMonthly, 'M')));
 
   // --- 売買建玉ラベル (ローソク足上部 zOrder: 'top') ---
   candleSeries.attachPrimitive(createTradeLabelPrimitive(() => tradeLabelsDaily, () => candleSeries));
@@ -3542,7 +3551,7 @@ async function switchStock(code) {
 function refreshChart() {
   hideAllRangeBoxes();
   if (!allCandles.length) return;
-  const renderEnd = Math.max(cursor, maxCursor);
+  const renderEnd = cursor;
   
   const slicedD = allCandles.slice(0, renderEnd + 1);
   candleSeries.setData(slicedD);
@@ -3586,16 +3595,16 @@ function stepForwardChart() {
   }
   hideAllRangeBoxes();
   const c = allCandles[cursor];
-  candleSeries.update(c);
-  if (closeVisible) closeSeries.update(allCloses[cursor]);
+  candleSeries.update({ ...c });
+  if (closeVisible) closeSeries.update({ ...allCloses[cursor] });
   for (const d of MA_DEFS) {
-    if (maVisible[d.p]) maSeries[d.p].update(allMAs[d.p][cursor]);
+    if (maVisible[d.p]) maSeries[d.p].update({ ...allMAs[d.p][cursor] });
   }
 
   // 週足差分更新
   const monday = c._monday || (c._monday = getMonday(c.time));
   let lastW = curWeekly[curWeekly.length - 1];
-  if (lastW && lastW.time === monday) {
+  if (lastW && toDateStr(lastW.time) === monday) {
     if (c.high > lastW.high) lastW.high = c.high;
     if (c.low < lastW.low) lastW.low = c.low;
     lastW.close = c.close;
@@ -3604,8 +3613,8 @@ function stepForwardChart() {
     lastW = { time: monday, open: c.open, high: c.high, low: c.low, close: c.close, volume: c.volume };
     curWeekly.push(lastW);
   }
-  candleSeriesW.update(lastW);
-  if (closeVisible) closeSeriesW.update({ time: lastW.time, value: lastW.close });
+  candleSeriesW.update({ ...lastW });
+  if (closeVisible) closeSeriesW.update({ time: toDateStr(lastW.time), value: lastW.close });
   for (const d of MA_DEFS) {
     if (maVisible[d.p] && wmMaOk(d.p)) maSeriesW[d.p].update(calcLastMA(curWeekly, maPeriodW(d.p)));
   }
@@ -3613,7 +3622,7 @@ function stepForwardChart() {
   // 月足差分更新
   const monthKey = c._month || (c._month = toDateStr(c.time).slice(0, 7) + '-01');
   let lastM = curMonthly[curMonthly.length - 1];
-  if (lastM && lastM.time === monthKey) {
+  if (lastM && toDateStr(lastM.time) === monthKey) {
     if (c.high > lastM.high) lastM.high = c.high;
     if (c.low < lastM.low) lastM.low = c.low;
     lastM.close = c.close;
@@ -3622,14 +3631,14 @@ function stepForwardChart() {
     lastM = { time: monthKey, open: c.open, high: c.high, low: c.low, close: c.close, volume: c.volume };
     curMonthly.push(lastM);
   }
-  candleSeriesM.update(lastM);
-  if (closeVisible) closeSeriesM.update({ time: lastM.time, value: lastM.close });
+  candleSeriesM.update({ ...lastM });
+  if (closeVisible) closeSeriesM.update({ time: toDateStr(lastM.time), value: lastM.close });
   for (const d of MA_DEFS) {
     if (maVisible[d.p] && wmMaOk(d.p)) maSeriesM[d.p].update(calcLastMA(curMonthly, maPeriodM(d.p)));
   }
 
   lastRenderedCursor = cursor;
-  syncWMToDailyRange();
+  if (typeof syncPriceScaleWidths === 'function') syncPriceScaleWidths();
 }
 
 /** 1日戻る際の高速更新（同一週・同一月内なら週足・月足は末尾バーのみ update） */
@@ -3663,8 +3672,8 @@ function stepBackwardChart() {
       lastW.volume += d.volume;
     }
     curWeekly[curWeekly.length - 1] = lastW;
-    candleSeriesW.update(lastW);
-    if (closeVisible) closeSeriesW.update({ time: lastW.time, value: lastW.close });
+    candleSeriesW.update({ ...lastW });
+    if (closeVisible) closeSeriesW.update({ time: toDateStr(lastW.time), value: lastW.close });
     for (const d of MA_DEFS) {
       if (maVisible[d.p] && wmMaOk(d.p)) maSeriesW[d.p].update(calcLastMA(curWeekly, maPeriodW(d.p)));
     }
@@ -3692,8 +3701,8 @@ function stepBackwardChart() {
       lastM.volume += d.volume;
     }
     curMonthly[curMonthly.length - 1] = lastM;
-    candleSeriesM.update(lastM);
-    if (closeVisible) closeSeriesM.update({ time: lastM.time, value: lastM.close });
+    candleSeriesM.update({ ...lastM });
+    if (closeVisible) closeSeriesM.update({ time: toDateStr(lastM.time), value: lastM.close });
     for (const d of MA_DEFS) {
       if (maVisible[d.p] && wmMaOk(d.p)) maSeriesM[d.p].update(calcLastMA(curMonthly, maPeriodM(d.p)));
     }
@@ -3707,7 +3716,7 @@ function stepBackwardChart() {
   }
 
   lastRenderedCursor = cursor;
-  syncWMToDailyRange();
+  if (typeof syncPriceScaleWidths === 'function') syncPriceScaleWidths();
 }
 
 /* ======================================================
@@ -3764,53 +3773,64 @@ function dailyIdxToSeriesPos(dIdx, seriesCandles, type) {
     else { hi = mid - 1; }
   }
 
-  // 同じ週/月内に属する日足の範囲からバー内位置を補間
-  let startD = clamped;
-  while (startD > 0) {
-    const p = allCandles[startD - 1];
-    const pk = type === 'W'
-      ? (p._monday || (p._monday = getMonday(p.time)))
-      : (p._month || (p._month = toDateStr(p.time).slice(0, 7) + '-01'));
-    if (pk !== key) break;
-    startD--;
+  // 週足・月足は「日足の注目バーを含む週/月の足」を日足の足と同じ横位置に揃える（バー内補間はしない）
+  return k;
+}
+
+/** 日足・週足・月足の右価格軸幅を表示中の最大幅に揃え、プロット領域の横ずれを防ぐ */
+function syncPriceScaleWidths() {
+  const baseMin = window.matchMedia('(max-width: 800px)').matches ? 64 : 72;
+  const charts = [chart, chartW, chartM].filter(Boolean);
+  let maxW = baseMin;
+  for (const c of charts) {
+    try {
+      const w = c.priceScale('right').width();
+      if (w > maxW) maxW = Math.ceil(w);
+    } catch (_) {}
   }
-  let endD = clamped;
-  while (endD < maxD) {
-    const n = allCandles[endD + 1];
-    const nk = type === 'W'
-      ? (n._monday || (n._monday = getMonday(n.time)))
-      : (n._month || (n._month = toDateStr(n.time).slice(0, 7) + '-01'));
-    if (nk !== key) break;
-    endD++;
+  for (const c of charts) {
+    try {
+      const curMin = c.priceScale('right').options().minimumWidth || 0;
+      if (curMin !== maxW) {
+        c.priceScale('right').applyOptions({ minimumWidth: maxW });
+      }
+    } catch (_) {}
   }
-  const spanD = Math.max(1, endD - startD + 1);
-  const frac = Math.max(0, Math.min(0.99, (dIdx - startD) / spanD));
-  return k + frac;
 }
 
 /** 日足チャートのろうそく足の大きさと右端の日付位置に合わせて週足・月足を同期 */
 let lastSyncedWMSpacing = -1;
-function syncWMToDailyRange() {
+function syncWMToDailyRange(explicitDailyIdx) {
   if (!chart || !allCandles.length) return;
   try {
+    syncPriceScaleWidths();
     const sp = chart.timeScale().options().barSpacing || currentBarSpacing;
-    const needApplySpacing = Math.abs(sp - lastSyncedWMSpacing) > 0.05;
+    const needApplySpacing = Math.abs(sp - lastSyncedWMSpacing) > 0.001;
     if (needApplySpacing) lastSyncedWMSpacing = sp;
 
-    const scrollPos = chart.timeScale().scrollPosition();
+    const dRange = chart.timeScale().getVisibleLogicalRange();
     const maxD = Math.min(Math.max(cursor, maxCursor), allCandles.length - 1);
+    const dTo = explicitDailyIdx !== undefined
+      ? explicitDailyIdx
+      : (dRange ? Math.max(0, Math.min(maxD, dRange.to - 3)) : cursor);
+    const rightMargin = dRange
+      ? (dRange.to - dTo)
+      : 3;
 
     const applySync = (targetChart, seriesCandles, type) => {
       if (!targetChart || !seriesCandles.length) return;
+      const tTs = targetChart.timeScale();
       if (needApplySpacing) {
-        targetChart.timeScale().applyOptions({ barSpacing: sp, rightOffset: 0 });
+        tTs.applyOptions({ barSpacing: sp, rightOffset: 0 });
       }
-      if (scrollPos >= 2.95) {
-        targetChart.timeScale().scrollToPosition(scrollPos, false);
+      const pTo = dailyIdxToSeriesPos(dTo, seriesCandles, type);
+      const tW = tTs.width();
+      if (tW > 0 && sp > 0) {
+        const span = tW / sp;
+        const targetTo = pTo + rightMargin;
+        tTs.setVisibleLogicalRange({ from: targetTo - span, to: targetTo });
       } else {
-        const dTo = Math.max(0, Math.min(maxD, maxD + scrollPos - 3));
-        const pTo = dailyIdxToSeriesPos(dTo, seriesCandles, type);
-        targetChart.timeScale().scrollToPosition(3 + (pTo - (seriesCandles.length - 1)), false);
+        tTs.scrollToPosition(rightMargin + (pTo - (seriesCandles.length - 1)), false);
       }
     };
 
@@ -3824,11 +3844,10 @@ function scrollKeepZoom() {
   const prevSync = syncingBarSpacing;
   syncingBarSpacing = true;
   try {
-    const maxD = Math.min(Math.max(cursor, maxCursor), allCandles.length - 1);
-    chart.timeScale().scrollToPosition(3 - (maxD - cursor), false);
-    syncWMToDailyRange();
+    chart.timeScale().scrollToPosition(3, false);
+    syncWMToDailyRange(cursor);
   } catch (_) {}
-  syncingBarSpacing = prevSync;
+  requestAnimationFrame(() => { syncingBarSpacing = prevSync; });
 }
 
 /** 連続送り（長押し・キーリピート）時に描画フレーム完了を待ってキュー詰まりを防止 */
@@ -3878,24 +3897,12 @@ function clearCursorCrosshair() {
 function goNext() {
   if (!allCandles.length || cursor >= allCandles.length - 1) return;
   cursor++;
-  if (cursor > maxCursor) {
-    maxCursor = cursor;
-    executePending(cursor);    // 翌日寄付約定モードの注文をこのバーの始値で約定
-    settleExpiredLots(cursor); // 制度信用6ヶ月期日到来の建玉をこのバーの始値で自動決済
-    stepForwardChart();        // O(1)差分更新
-    scrollKeepZoom();
-    clearCursorCrosshair();
-  } else {
-    // 履歴ジャンプ等で過去バーにいる場合も、翌日寄付注文・期日決済を当該バーで処理してシミュレーション継続可能にする
-    executePending(cursor);
-    settleExpiredLots(cursor);
-    scrollKeepZoom();
-    if (cursor === maxCursor) {
-      clearCursorCrosshair();
-    } else {
-      setCursorCrosshair(cursor);
-    }
-  }
+  if (cursor > maxCursor) maxCursor = cursor;
+  executePending(cursor);    // 翌日寄付約定モードの注文をこのバーの始値で約定
+  settleExpiredLots(cursor); // 制度信用6ヶ月期日到来の建玉をこのバーの始値で自動決済
+  stepForwardChart();        // O(1)差分更新
+  scrollKeepZoom();
+  clearCursorCrosshair();
   lastCrosshairKey = 'cursor_' + cursor;
   showBarInfo(cursor);
   if (signVisible) {
@@ -3906,12 +3913,13 @@ function goNext() {
   }
 }
 
-/** 1日戻る（めくったチャートは残したまま、画面右側基準で注目バーを左へ移動） */
+/** 1日戻る（1日前のローソク足を右端基準に更新し、日足・週足・月足を完全一致させる） */
 function goPrev() {
   if (!allCandles.length || cursor <= 0) return;
   cursor--;
+  stepBackwardChart();
   scrollKeepZoom();
-  setCursorCrosshair(cursor);
+  clearCursorCrosshair();
   lastCrosshairKey = 'cursor_' + cursor;
   showBarInfo(cursor);
 }
@@ -3932,6 +3940,7 @@ function goStart() {
   if (!allCandles.length) return;
   stopAuto();
   cursor = Math.max(0, Math.min(maxCursor, allCandles.length - 1));
+  refreshChart();
   scrollKeepZoom();
   clearCursorCrosshair();
   lastCrosshairKey = 'cursor_' + cursor;
@@ -3966,33 +3975,41 @@ function setWindow(size) {
 /* ======================================================
    OHLCV 表示更新
 ====================================================== */
-function zoomIn() {
+/** ＋/－ボタン共通: 画面の一番右側のローソク足を基準に拡大縮小（日足・週足・月足とも右端の足を固定） */
+function zoomByButton(dir) {
   hideAllRangeBoxes();
-  const paneW = chart ? chart.timeScale().width() : 200;
-  // 過去チャートへスクロール中は現在見ている画面中央を基準にズームし、位置飛びを防止
-  if (chart && chart.timeScale().scrollPosition() < -1) {
-    zoomChartAtPoint(chart, paneW * 0.5, 1.5);
+  if (!chart) return;
+  const ts = chart.timeScale();
+  const range = ts.getVisibleLogicalRange();
+  const rightIdx = range ? Math.floor(range.to) : cursor;
+
+  // 注目バー(cursor)が右側に見えている通常状態: cursor を右端から一定位置に固定したまま足幅だけ変更
+  if (!range || rightIdx >= cursor) {
+    const prevSync = syncingBarSpacing;
+    syncingBarSpacing = true;
+    currentBarSpacing = dir > 0
+      ? Math.min(currentBarSpacing * 1.15, MAX_BAR_SPACING)
+      : Math.max(currentBarSpacing / 1.15, MIN_BAR_SPACING);
+    ts.applyOptions({ barSpacing: currentBarSpacing });
+    syncingBarSpacing = prevSync;
+    scrollKeepZoom();
     return;
   }
-  syncingBarSpacing = true;
-  currentBarSpacing = Math.min(currentBarSpacing * 1.15, MAX_BAR_SPACING);
-  chart.timeScale().applyOptions({ barSpacing: currentBarSpacing });
-  syncingBarSpacing = false;
-  scrollKeepZoom();
+
+  // 過去へスクロール中: 現在画面の一番右に見えているローソク足の位置を固定して拡大縮小
+  const paneW = ts.width();
+  let x = ts.logicalToCoordinate(Math.max(0, rightIdx));
+  if (x === null || !isFinite(x)) x = paneW * 0.9;
+  x = Math.max(0, Math.min(paneW, x));
+  zoomChartAtPoint(chart, x, dir > 0 ? 1.5 : -1.3);
+}
+
+function zoomIn() {
+  zoomByButton(1);
 }
  
 function zoomOut() {
-  hideAllRangeBoxes();
-  const paneW = chart ? chart.timeScale().width() : 200;
-  if (chart && chart.timeScale().scrollPosition() < -1) {
-    zoomChartAtPoint(chart, paneW * 0.5, -1.3);
-    return;
-  }
-  syncingBarSpacing = true;
-  currentBarSpacing = Math.max(currentBarSpacing / 1.15, MIN_BAR_SPACING);
-  chart.timeScale().applyOptions({ barSpacing: currentBarSpacing });
-  syncingBarSpacing = false;
-  scrollKeepZoom();
+  zoomByButton(-1);
 }
 
 function displayOHLC(c, knownIdx) {
@@ -4950,36 +4967,18 @@ function jumpToHistory(idx) {
     refreshChart();
     showBarInfo(cursor);
   } else {
-    // すでに表示済みの期間（maxCursorまで）を消さずに維持しつつ、注目バーを targetIdx へ移動
     cursor = targetIdx;
-    if (cursor === maxCursor) {
-      clearCursorCrosshair();
-    } else {
-      setCursorCrosshair(cursor);
-    }
+    clearCursorCrosshair();
+    refreshChart();
     lastCrosshairKey = 'cursor_' + cursor;
     showBarInfo(cursor);
   }
 
-  // 週足・月足で対象日を含むインデックスを検索
-  let wi = 0;
-  for (let i = 0; i < curWeekly.length; i++) {
-    if (toDateStr(curWeekly[i].time) <= target) wi = i;
-    else break;
-  }
-  let mi = 0;
-  for (let i = 0; i < curMonthly.length; i++) {
-    if (toDateStr(curMonthly[i].time) <= target) mi = i;
-    else break;
-  }
-
-  const prevSync = syncingBarSpacing;
-  syncingBarSpacing = true;
-  scrollChartToIndex(chart, targetIdx, Math.max(cursor, maxCursor) + 1);
-  syncWMToDailyRange();
-  requestAnimationFrame(() => { syncingBarSpacing = prevSync; });
-
+  // 該当取引のローソク足(cursor)を日足の一番右側に固定し、週足・月足も同じ位置に同期
+  scrollKeepZoom();
   closeHistory();
+  // モーダルを閉じてレイアウトが確定した後にもう一度同期（サイズ変動によるずれ防止）
+  requestAnimationFrame(() => { scrollKeepZoom(); });
 }
 
 function closeHistory() {
