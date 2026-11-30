@@ -807,7 +807,7 @@
         scrollbar-width: none;
         -ms-overflow-style: none;
       }
-      #trade-panel .tp-btn { font-size: 10px; padding: 0 10px; height: 28px; display: inline-flex; align-items: center; justify-content: center; line-height: 1; white-space: nowrap; }
+      #trade-panel .tp-btn { font-size: 10px; padding: 0 8px; height: 28px; display: inline-flex; align-items: center; justify-content: center; line-height: 1; white-space: nowrap; }
       #ma-dev-section { padding: 3px 8px; }
       #ma-dev, #ma-price { font-size: 10px; gap: 0 10px; }
       #ma-price { margin-top: 3px; }
@@ -955,6 +955,7 @@
         <button id="btn-random" class="tp-btn" onclick="pickRandomStock()" title="選択中のカテゴリからランダム表示">🎲</button>
         <button class="tp-btn" onclick="openDisplayModal()" title="MA・ロウソク・終値の表示と線の太さを設定">⚙️ 表示</button>
         <button id="btn-sign-toggle" class="tp-btn" onclick="openSignModal()" title="サインラベルごとの表示/非表示を設定">サイン</button>
+        <button class="tp-btn" onclick="goStart()" title="最後に表示されていたローソク足へ戻る">最初</button>
       </div>
     </div>
 
@@ -1648,6 +1649,7 @@ let curMonthly   = [];     // 現在カーソル時点の月足配列
 let lastRenderedCursor = -1;
 let cursor       = 0;      // 現在の注目バーのインデックス
 let maxCursor    = 0;      // これまでにめくって表示した最大のバーインデックス
+let initialCursor = 0;     // 最初に表示されていたローソク足のインデックス
 let winSize      = 60;     // 表示バー数
 
 let candleVisible = true;  // ローソク足 表示状態
@@ -1877,7 +1879,7 @@ function createTradeLabelPrimitive(getLabelMap, getSeries) {
         if (!range) return;
 
         const from = Math.max(0, Math.floor(range.from) - 1);
-        const to = Math.min(Math.ceil(range.to) + 1, from + 3000);
+        const to = Math.min(Math.ceil(range.to) + 1, from + 3000, labelMap === tradeLabelsDaily ? cursor : Infinity);
 
         const fontPx = Math.max(9, Math.round(11 * verticalPixelRatio));
         ctx.save();
@@ -2131,13 +2133,13 @@ function isNearRoundNumber(price) {
   else if (price < 100) step = 10;
   const nearest = Math.round(price / step) * step;
   if (nearest <= 0) return false;
-  return Math.abs(price - nearest) / nearest <= 0.015;
+  return Math.abs(price - nearest) / nearest <= 0.007;
 }
 
 /** 指定バーの移動平均値を取得 */
 function getMaVal(period, idx) {
   const arr = allMAs[period];
-  if (!arr || idx < 0 || idx >= arr.length) return null;
+  if (!arr || idx < period - 1 || idx >= arr.length) return null; // 期間未満の部分平均は使わない
   const v = arr[idx]?.value;
   return (v != null && isFinite(v)) ? v : null;
 }
@@ -2264,10 +2266,10 @@ function evalBarSigns(idx) {
   const isDnTrend = sma50 != null && pSma50 != null && sma100 != null && pSma100 != null &&
                     c.close < sma100 && sma50 < pSma50 && sma100 < pSma100;
 
-  if ((hasBuySignal || isBull) && isBuyOverheated) {
+  if (hasBuySignal && isBuyOverheated) {
     pushSign('ng', 'NG:高値', '[NG] 乖離過大・飛びつき禁止', '#FFD54F', 'above', 4);
   }
-  if ((hasSellSignal || isBear) && isSellOverheated) {
+  if (hasSellSignal && isSellOverheated) {
     pushSign('ng', 'NG:突込', '[NG] 売られ過ぎ・突っ込み禁止', '#FFD54F', 'below', 4);
   }
   if (hasSellSignal && isUpTrend) {
@@ -2282,8 +2284,8 @@ function evalBarSigns(idx) {
     pushSign('warn', '注:逆買', '[注] 下落トレンド・短期限定', '#FFB74D', 'below', 1);
   }
   const recentHigh = getRecentHigh(idx, 60);
-  const nearRangeTop = recentHigh > 0 && c.high >= recentHigh * 0.985 && (hasUpperWick || isBear);
-  if ((isNearRoundNumber(c.close) && (hasUpperWick || isKoma)) || nearRangeTop) {
+  const nearRangeTop = recentHigh > 0 && c.high >= recentHigh * 0.99 && hasUpperWick;
+  if ((isNearRoundNumber(c.high) && hasUpperWick) || nearRangeTop) {
     pushSign('warn', '注:節目', '[注] キリ番/レンジ端・警戒', '#FFB74D', 'above', 1);
   }
   const avgVol = getAvgVolume(idx, 20);
@@ -2411,6 +2413,50 @@ function evalBarSigns(idx) {
   return result;
 }
 
+/** 注目バー(cursor)より右側の「めくり済みの未来バー」を背景色で覆い、cursor を常に最右に見せる（データ再構築なし・軽量） */
+function createFutureMaskPrimitive() {
+  let chartInst = null;
+  let reqUpdate = null;
+
+  const renderer = {
+    draw(target) {
+      if (!chartInst || !(cursor < maxCursor)) return;
+      target.useBitmapCoordinateSpace(({ context: ctx, bitmapSize, horizontalPixelRatio }) => {
+        const ts = chartInst.timeScale();
+        const x = ts.logicalToCoordinate(cursor);
+        if (x === null) return;
+        const bs = ts.options().barSpacing || 6;
+        const startX = Math.max(0, Math.round((x + bs / 2) * horizontalPixelRatio));
+        if (startX >= bitmapSize.width) return;
+        ctx.fillStyle = '#0f1117';
+        ctx.fillRect(startX, 0, bitmapSize.width - startX, bitmapSize.height);
+      });
+    },
+  };
+
+  const paneViews = [{
+    zOrder() { return 'top'; },
+    renderer() { return renderer; },
+  }];
+
+  return {
+    attached(param) {
+      chartInst = param.chart;
+      reqUpdate = param.requestUpdate;
+      if (reqUpdate) signLabelUpdaters.push(reqUpdate);
+    },
+    detached() {
+      if (reqUpdate) {
+        const i = signLabelUpdaters.indexOf(reqUpdate);
+        if (i >= 0) signLabelUpdaters.splice(i, 1);
+      }
+      chartInst = null;
+      reqUpdate = null;
+    },
+    paneViews() { return paneViews; },
+  };
+}
+
 /** 日足ローソク足の上下に売買・利確・損切り・NGサインを描画する SeriesPrimitive */
 function createSignLabelPrimitive(getSeries) {
   let chartInst = null;
@@ -2432,7 +2478,7 @@ function createSignLabelPrimitive(getSeries) {
         if (!range) return;
 
         const from = Math.max(0, Math.floor(range.from) - 1);
-        const to = Math.min(Math.ceil(range.to) + 1, allCandles.length - 1);
+        const to = Math.min(Math.ceil(range.to) + 1, allCandles.length - 1, cursor);
 
         const fontPx = Math.max(9, Math.round(10 * verticalPixelRatio));
         const lineStep = Math.round(13 * verticalPixelRatio);
@@ -3094,6 +3140,9 @@ function initChart() {
     'M'
   ));
 
+  // --- cursor より右の未来バーを隠すマスク (ラベルより先にアタッチして背面に描画) ---
+  candleSeries.attachPrimitive(createFutureMaskPrimitive());
+
   // --- 売買建玉ラベル (ローソク足上部 zOrder: 'top') ---
   candleSeries.attachPrimitive(createTradeLabelPrimitive(() => tradeLabelsDaily, () => candleSeries));
   candleSeriesW.attachPrimitive(createTradeLabelPrimitive(() => tradeLabelsWeekly, () => candleSeriesW));
@@ -3459,6 +3508,7 @@ async function switchStock(code) {
     // 最古のバー（表示窓を満たす位置）を初期カーソルに
     cursor = Math.min(winSize - 1, allCandles.length - 1);
     maxCursor = cursor;
+    initialCursor = cursor;
     clearCursorCrosshair();
 
     // トレード状態のリセット (直後に refreshChart するため内部 refresh はスキップ)
@@ -3832,6 +3882,9 @@ function goNext() {
     scrollKeepZoom();
     clearCursorCrosshair();
   } else {
+    // 履歴ジャンプ等で過去バーにいる場合も、翌日寄付注文・期日決済を当該バーで処理してシミュレーション継続可能にする
+    executePending(cursor);
+    settleExpiredLots(cursor);
     scrollKeepZoom();
     if (cursor === maxCursor) {
       clearCursorCrosshair();
@@ -3841,8 +3894,7 @@ function goNext() {
   }
   lastCrosshairKey = 'cursor_' + cursor;
   showBarInfo(cursor);
-  refreshCursorSignLabels(cursor - 1);
-  if (signVisible && cursor === maxCursor) {
+  if (signVisible) {
     const signs = evalBarSigns(cursor);
     if (signs.length) {
       showTradeToast(signs.map(s => s.alert).join(' / '));
@@ -3858,7 +3910,6 @@ function goPrev() {
   setCursorCrosshair(cursor);
   lastCrosshairKey = 'cursor_' + cursor;
   showBarInfo(cursor);
-  refreshCursorSignLabels(cursor + 1);
 }
 
 /** 最新バーへジャンプ */
@@ -3869,6 +3920,17 @@ function goLatest() {
   maxCursor = cursor;
   clearCursorCrosshair();
   refreshChart();
+  showBarInfo(cursor);
+}
+
+/** これまでに表示された最後のローソク足（maxCursor）へ戻る */
+function goStart() {
+  if (!allCandles.length) return;
+  stopAuto();
+  cursor = Math.max(0, Math.min(maxCursor, allCandles.length - 1));
+  scrollKeepZoom();
+  clearCursorCrosshair();
+  lastCrosshairKey = 'cursor_' + cursor;
   showBarInfo(cursor);
 }
 
@@ -4213,6 +4275,7 @@ function applyInit() {
   flushPendingBeforeJump(newCursor);
   cursor = newCursor;
   maxCursor = cursor;
+  initialCursor = cursor;
   clearCursorCrosshair();
   refreshChart();
   showBarInfo(cursor);
@@ -4493,37 +4556,48 @@ function settleExpiredLots(idx) {
   }
 }
 
+let currentActionSignNote = null;
+
 /** 注文を指定バー・指定価格で約定させる */
 function executeAction(action, idx, price) {
   const c = allCandles[idx];
   const unit = getTradeUnit();
 
-  if (action.kind === 'settle') {
-    if (!tLotsSell.length && !tLotsBuy.length) return;
-    closeLots('sell', tLotsSell.length, idx, price, '売決済(区切)');
-    closeLots('buy',  tLotsBuy.length,  idx, price, '買決済(区切)');
-    setCandleColor(idx, 'settle_all');
-    recordTradeLabel(idx, 'settle_all');
-    return;
-  }
+  // ポジション変更前の状態で当該バーのサインを評価し、取引履歴メモへ自動追記する
+  signLabelCache.delete(idx);
+  const preSigns = evalBarSigns(idx);
+  currentActionSignNote = preSigns.length ? preSigns.map(s => s.alert).join(' / ') : '';
 
-  const side = action.kind;
-  const lots = side === 'buy' ? tLotsBuy : tLotsSell;
-  if (action.delta > 0) {
-    const expireDate = addMonthsStr(toDateStr(c.time), CREDIT_TERM_MONTHS);
-    for (let i = 0; i < action.delta; i++) lots.push({ price, time: c.time, unit, expireDate });
-    addHistory(c.time, side === 'buy' ? '買追加' : '売追加', action.delta * unit, price, 0, null, null, idx);
-    const actionType = side === 'buy' ? 'buy_entry' : 'sell_entry';
-    setCandleColor(idx, actionType);
-    recordTradeLabel(idx, actionType);
-  } else if (action.delta < 0) {
-    const n = Math.min(Math.abs(action.delta), lots.length);
-    const label = (side === 'buy' ? '買決済' : '売決済') + `(${CLOSE_ORDER_LABEL[tCloseOrder]})`;
-    if (closeLots(side, n, idx, price, label) > 0) {
-      const actionType = side === 'buy' ? 'buy_close' : 'sell_close';
+  try {
+    if (action.kind === 'settle') {
+      if (!tLotsSell.length && !tLotsBuy.length) return;
+      closeLots('sell', tLotsSell.length, idx, price, '売決済(区切)');
+      closeLots('buy',  tLotsBuy.length,  idx, price, '買決済(区切)');
+      setCandleColor(idx, 'settle_all');
+      recordTradeLabel(idx, 'settle_all');
+      return;
+    }
+
+    const side = action.kind;
+    const lots = side === 'buy' ? tLotsBuy : tLotsSell;
+    if (action.delta > 0) {
+      const expireDate = addMonthsStr(toDateStr(c.time), CREDIT_TERM_MONTHS);
+      for (let i = 0; i < action.delta; i++) lots.push({ price, time: c.time, unit, expireDate });
+      addHistory(c.time, side === 'buy' ? '買追加' : '売追加', action.delta * unit, price, 0, null, null, idx);
+      const actionType = side === 'buy' ? 'buy_entry' : 'sell_entry';
       setCandleColor(idx, actionType);
       recordTradeLabel(idx, actionType);
+    } else if (action.delta < 0) {
+      const n = Math.min(Math.abs(action.delta), lots.length);
+      const label = (side === 'buy' ? '買決済' : '売決済') + `(${CLOSE_ORDER_LABEL[tCloseOrder]})`;
+      if (closeLots(side, n, idx, price, label) > 0) {
+        const actionType = side === 'buy' ? 'buy_close' : 'sell_close';
+        setCandleColor(idx, actionType);
+        recordTradeLabel(idx, actionType);
+      }
     }
+  } finally {
+    currentActionSignNote = null;
   }
 }
 
@@ -4732,6 +4806,14 @@ function addHistory(time, type, qty, price, pnl, entry, closedLots = null, candl
 
   const stockInfo = STOCK_INFO[currentCode] || { name: currentCode };
 
+  let autoNote = '';
+  if (currentActionSignNote != null) {
+    autoNote = currentActionSignNote;
+  } else if (candleIdx != null) {
+    const signs = evalBarSigns(candleIdx);
+    if (signs.length) autoNote = signs.map(s => s.alert).join(' / ');
+  }
+
   tHistory.unshift({
     id: 'th_' + Date.now() + '_' + Math.random().toString(36).substr(2, 6),
     code: currentCode,
@@ -4748,7 +4830,7 @@ function addHistory(time, type, qty, price, pnl, entry, closedLots = null, candl
     holdingDays,
     candle: c ? { open: c.open, high: c.high, low: c.low, close: c.close, volume: c.volume } : null,
     mas: maInfo,
-    note: ''
+    note: autoNote
   });
 }
 
@@ -4864,18 +4946,15 @@ function jumpToHistory(idx) {
     refreshChart();
     showBarInfo(cursor);
   } else {
-    // すでに表示済みの期間（cursorまで）を消さずに維持し、情報表示だけ対象日へ更新
-    const c = allCandles[targetIdx];
-    if (c) {
-      displayOHLC(c, targetIdx);
-      document.getElementById('date-badge').textContent = toYYMMDD(c.time);
-      for (const d of MA_DEFS) {
-        const arr = allMAs[d.p];
-        setMAText(d.p, (arr && targetIdx < arr.length) ? arr[targetIdx].value : null);
-      }
-      lastBarIdx = targetIdx;
-      updateMADev(targetIdx);
+    // すでに表示済みの期間（maxCursorまで）を消さずに維持しつつ、注目バーを targetIdx へ移動
+    cursor = targetIdx;
+    if (cursor === maxCursor) {
+      clearCursorCrosshair();
+    } else {
+      setCursorCrosshair(cursor);
     }
+    lastCrosshairKey = 'cursor_' + cursor;
+    showBarInfo(cursor);
   }
 
   // 週足・月足で対象日を含むインデックスを検索
@@ -4892,7 +4971,7 @@ function jumpToHistory(idx) {
 
   const prevSync = syncingBarSpacing;
   syncingBarSpacing = true;
-  scrollChartToIndex(chart, targetIdx, cursor + 1);
+  scrollChartToIndex(chart, targetIdx, Math.max(cursor, maxCursor) + 1);
   syncWMToDailyRange();
   requestAnimationFrame(() => { syncingBarSpacing = prevSync; });
 
