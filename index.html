@@ -5270,16 +5270,18 @@ function buildStockSelect(filter) {
 function pickRandomStock() {
   const sel = document.getElementById('stock-select');
   const searchEl = document.getElementById('stock-search');
-  // 検索ワードで1件以下に絞り込まれている場合は検索ワードをクリアしてカテゴリ全体から抽選
-  if (sel.options.length <= 1 && searchEl && searchEl.value.trim() !== '') {
+  // 抽選範囲はカテゴリのみで決定（検索欄の入力には左右されない）
+  const pool = Object.keys(STOCK_INFO).filter(c =>
+    currentCategory === 'all' || getStockCategory(c) === currentCategory);
+  if (!pool.length) return;
+  const candidates = pool.length > 1 ? pool.filter(c => c !== currentCode) : pool;
+  const nextCode = candidates[Math.floor(Math.random() * candidates.length)];
+  // 検索ワードが残っていると選択肢から外れて表示が空になるため、クリアして一覧を再構築
+  if (searchEl && searchEl.value.trim() !== '') {
     searchEl.value = '';
     buildStockSelect('');
   }
-  const allOpts = Array.from(sel.options).map(o => o.value);
-  if (!allOpts.length) return;
-  const candidates = allOpts.length > 1 ? allOpts.filter(v => v !== currentCode) : allOpts;
-  const nextCode = candidates[Math.floor(Math.random() * candidates.length)];
-  sel.value = nextCode;
+  if (sel) sel.value = nextCode;
   switchStock(nextCode);
 }
 
@@ -5304,11 +5306,22 @@ function filterStocks(val) {
 /* ======================================================
    エントリポイント
 ====================================================== */
+// スマホ/タブレットのブラウザはリロード時にフォーム値を復元することがあるため、表示中のカテゴリ値を内部状態へ同期
+(() => {
+  const catEl = document.getElementById('category-select');
+  const stEl = document.getElementById('stock-search');
+  if (stEl) stEl.value = '';
+  if (catEl) {
+    const known = ['all', ...STOCK_CATEGORIES.map(c => c.id)];
+    currentCategory = known.includes(catEl.value) ? catEl.value : 'all';
+    catEl.value = currentCategory;
+  }
+})();
 buildStockSelect();
 document.getElementById('exec-mode').value = tExecMode;
 document.getElementById('close-order').value = tCloseOrder;
 initChart();
-const stockCodes = Object.keys(STOCK_INFO);
+const stockCodes = Object.keys(STOCK_INFO).filter(c => currentCategory === 'all' || getStockCategory(c) === currentCategory);
 const randomCode = stockCodes[Math.floor(Math.random() * stockCodes.length)];
 switchStock(randomCode);
 </script>
