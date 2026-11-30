@@ -273,6 +273,7 @@
       height: 28px; display: inline-flex; align-items: center; justify-content: center; line-height: 1; white-space: nowrap;
     }
     .tp-btn:hover { background: var(--active); border-color: var(--accent); }
+    .tp-btn.active { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 700; }
 
     .tp-pos-section { flex: 1; }
     .tp-pos-header { font-size: 12px; font-weight: 700; margin-bottom: 6px; text-align: center; color: var(--text); }
@@ -859,6 +860,7 @@
       .disp-w-btn { width: 34px; height: 34px; font-size: 16px; border-radius: 6px; }
       .disp-w-val { min-width: 28px; font-size: 13px; }
       .disp-tog { min-width: 56px; padding: 6px 10px; font-size: 12px; }
+      .sign-grp-tog { min-width: 50px; min-height: 28px; padding: 4px 10px; font-size: 11px; }
     }
   </style>
 </head>
@@ -952,6 +954,7 @@
         <button class="tp-btn" onclick="goMiddle()" title="取得したチャート期間の真ん中へ移動">🎯 中央</button>
         <button id="btn-random" class="tp-btn" onclick="pickRandomStock()" title="選択中のカテゴリからランダム表示">🎲</button>
         <button class="tp-btn" onclick="openDisplayModal()" title="MA・ロウソク・終値の表示と線の太さを設定">⚙️ 表示</button>
+        <button id="btn-sign-toggle" class="tp-btn" onclick="openSignModal()" title="サインラベルごとの表示/非表示を設定">サイン</button>
       </div>
     </div>
 
@@ -1149,6 +1152,26 @@
     <div class="disp-list" id="disp-list"></div>
     <div class="m-acts" style="margin-top: 14px;">
       <button class="m-btn ok" onclick="closeDisplayModal()">閉じる</button>
+    </div>
+  </div>
+</div>
+
+<!-- ====================================================
+     サイン表示設定ダイアログ（ラベル毎 ON/OFF）
+==================================================== -->
+<div class="modal-bg" id="sign-modal">
+  <div class="modal-card disp-modal-card">
+    <div class="m-h">
+      <span>🏷️ サイン表示設定</span>
+      <button class="disp-w-btn" onclick="closeSignModal()" title="閉じる">×</button>
+    </div>
+    <div style="display:flex; gap:6px; margin-bottom:10px;">
+      <button class="m-btn" style="flex:1; padding:5px 8px; font-size:11px;" onclick="setAllSignLabels(true)">すべて表示</button>
+      <button class="m-btn" style="flex:1; padding:5px 8px; font-size:11px;" onclick="setAllSignLabels(false)">すべて非表示</button>
+    </div>
+    <div class="disp-list" id="sign-list"></div>
+    <div class="m-acts" style="margin-top: 14px;">
+      <button class="m-btn ok" onclick="closeSignModal()">閉じる</button>
     </div>
   </div>
 </div>
@@ -1629,6 +1652,7 @@ let winSize      = 60;     // 表示バー数
 
 let candleVisible = true;  // ローソク足 表示状態
 let closeVisible  = false; // 終値ライン 表示状態
+let signVisible   = localStorage.getItem('signVisible') !== 'false'; // サインラベル 表示状態
 let currentBarSpacing = 6; // 現在のズーム（barSpacing）
 const MIN_BAR_SPACING = 1.5;
 const MAX_BAR_SPACING = 80;
@@ -1901,6 +1925,602 @@ function createTradeLabelPrimitive(getLabelMap, getSeries) {
       if (reqUpdate) {
         const idx = tradeLabelUpdaters.indexOf(reqUpdate);
         if (idx >= 0) tradeLabelUpdaters.splice(idx, 1);
+      }
+      chartInst = null;
+      reqUpdate = null;
+    },
+    paneViews() { return paneViews; },
+  };
+}
+
+/* ======================================================
+   トレードサイン判定 & チャートラベル描画
+====================================================== */
+const SIGN_GROUPS = [
+  {
+    id: 'buy', title: '1. 買いエントリー',
+    items: [
+      { label: '買:下半身', desc: '陽線・5日線上抜け', color: '#00E676' },
+      { label: '買:PPP',   desc: '完全PPP・上昇初動', color: '#00E676' },
+      { label: '買:物別れ', desc: '5日線反発・再上昇', color: '#00E676' },
+      { label: '買:線抜け', desc: '20/50/100日線突破', color: '#00E676' },
+      { label: '買:押し目', desc: '5日線タッチ陽線', color: '#00E676' },
+    ],
+  },
+  {
+    id: 'sell', title: '2. 売りエントリー',
+    items: [
+      { label: '売:逆下',  desc: '陰線・5日線下抜け', color: '#B388FF' },
+      { label: '売:逆PPP', desc: '逆PPP・下落加速', color: '#B388FF' },
+      { label: '売:戻り',  desc: '5日線反落・戻り売り', color: '#B388FF' },
+      { label: '売:線割れ', desc: '20/50日線割り込み', color: '#B388FF' },
+    ],
+  },
+  {
+    id: 'cut', title: '3. 損切り',
+    items: [
+      { label: '切:5日割', desc: '5日線逆行・一括損切り(買)', color: '#FF3D00' },
+      { label: '切:5日抜', desc: '5日線逆行・一括損切り(売)', color: '#FF3D00' },
+      { label: '切:-3%',   desc: '損切りライン到達・即撤退', color: '#FF3D00' },
+      { label: '切:全決済', desc: 'ヘッジ禁止・買い玉全切り', color: '#FF3D00' },
+    ],
+  },
+  {
+    id: 'tp', title: '4. 利確サイン',
+    items: [
+      { label: '利:5日割', desc: '5日線逆行・手仕舞い(買)', color: '#00E5FF' },
+      { label: '利:5日抜', desc: '5日線逆行・手仕舞い(売)', color: '#00E5FF' },
+      { label: '利:陰2',   desc: '反転足2本・利確目安(買)', color: '#00E5FF' },
+      { label: '利:陽2',   desc: '反転足2本・利確目安(売)', color: '#00E5FF' },
+      { label: '利:反発',  desc: '陽線コマ出現・即利確', color: '#00E5FF' },
+      { label: '利:節目',  desc: '節目到達・失速サイン', color: '#00E5FF' },
+      { label: '利:9本目', desc: '日柄到達・手仕舞い警戒', color: '#00E5FF' },
+    ],
+  },
+  {
+    id: 'ng', title: '5. 見送り・NGフィルター',
+    items: [
+      { label: 'NG:高値', desc: '乖離過大・飛びつき禁止', color: '#FFD54F' },
+      { label: 'NG:突込', desc: '売られ過ぎ・突っ込み禁止', color: '#FFD54F' },
+      { label: 'NG:逆売', desc: '上向き中長期線・売り禁止', color: '#FFD54F' },
+      { label: 'NG:密集', desc: '移動平均線密集・見送り', color: '#90A4AE' },
+    ],
+  },
+  {
+    id: 'warn', title: '6. 注意・メンタル警告',
+    items: [
+      { label: '注:逆買',  desc: '下落トレンド・短期限定', color: '#FFB74D' },
+      { label: '注:節目',  desc: 'キリ番/レンジ端・警戒', color: '#FFB74D' },
+      { label: '注:底打',  desc: '出来高急増・反発警戒', color: '#FFB74D' },
+      { label: '注:様子見', desc: '損切り直後・1日休止', color: '#FFB74D' },
+      { label: '注:2連敗', desc: '2連敗・敗因メモ入力', color: '#FFB74D' },
+      { label: '注:本体切', desc: '20/50日線割れ・本体も撤退', color: '#FFB74D' },
+    ],
+  },
+];
+
+const signLabelPrefs = (() => {
+  const prefs = {};
+  const legacyAll = localStorage.getItem('signVisible') !== 'false';
+  let saved = null;
+  try { saved = JSON.parse(localStorage.getItem('signLabelPrefs') || 'null'); } catch (_) {}
+  for (const g of SIGN_GROUPS) {
+    for (const item of g.items) {
+      prefs[item.label] = (saved && typeof saved[item.label] === 'boolean') ? saved[item.label] : legacyAll;
+    }
+  }
+  return prefs;
+})();
+
+function isSignLabelEnabled(label) {
+  return signLabelPrefs[label] !== false;
+}
+
+function hasAnySignEnabled() {
+  return Object.values(signLabelPrefs).some(Boolean);
+}
+
+function saveSignLabelPrefs() {
+  try { localStorage.setItem('signLabelPrefs', JSON.stringify(signLabelPrefs)); } catch (_) {}
+  signVisible = hasAnySignEnabled();
+  localStorage.setItem('signVisible', signVisible ? 'true' : 'false');
+}
+
+signVisible = hasAnySignEnabled();
+
+const signLabelCache = new Map(); // idx -> Array<{ label, alert, color, pos, prio }>
+const signLabelUpdaters = [];
+let lastSignCursorIdx = -1;
+
+function clearSignCache() {
+  signLabelCache.clear();
+}
+
+function refreshSignLabels() {
+  signLabelCache.clear();
+  for (const fn of signLabelUpdaters) fn();
+}
+
+/** cursor 移動時など、注目バー前後のみキャッシュを破棄して高速再描画する */
+function refreshCursorSignLabels(prevIdx) {
+  if (prevIdx >= 0) signLabelCache.delete(prevIdx);
+  if (lastSignCursorIdx >= 0) signLabelCache.delete(lastSignCursorIdx);
+  if (cursor >= 0) signLabelCache.delete(cursor);
+  lastSignCursorIdx = cursor;
+  for (const fn of signLabelUpdaters) fn();
+}
+
+function updateSignToggleBtn() {
+  const btn = document.getElementById('btn-sign-toggle');
+  if (btn) btn.classList.toggle('active', hasAnySignEnabled());
+}
+
+function renderSignModal() {
+  const list = document.getElementById('sign-list');
+  if (!list) return;
+  let html = '';
+  for (const g of SIGN_GROUPS) {
+    const groupAllOn = g.items.every(it => isSignLabelEnabled(it.label));
+    html += `<div style="display:flex; justify-content:space-between; align-items:center; margin:8px 0 3px; padding:0 2px;">
+      <span style="font-size:11px; font-weight:700; color:var(--dim);">${g.title}</span>
+      <button class="disp-tog sign-grp-tog ${groupAllOn ? '' : 'off'}" onclick="toggleSignGroup('${g.id}')">${groupAllOn ? '全ON' : '全OFF'}</button>
+    </div>`;
+    for (const item of g.items) {
+      const on = isSignLabelEnabled(item.label);
+      const escLabel = item.label.replace(/'/g, "\\'");
+      html += `<div class="disp-row">
+        <div class="disp-row-left">
+          <span class="disp-chip" style="background:${item.color}; height:10px; width:4px;"></span>
+          <span class="disp-name" style="color:${item.color}; font-family:'Roboto Mono',monospace; min-width:64px;">${item.label}</span>
+          <span style="font-size:11px; color:var(--dim); overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${item.desc}</span>
+        </div>
+        <div class="disp-row-right">
+          <button class="disp-tog ${on ? '' : 'off'}" onclick="toggleSignLabel('${escLabel}')">${on ? '表示' : '非表示'}</button>
+        </div>
+      </div>`;
+    }
+  }
+  list.innerHTML = html;
+}
+
+function openSignModal() {
+  renderSignModal();
+  document.getElementById('sign-modal').classList.add('open');
+}
+
+function closeSignModal() {
+  document.getElementById('sign-modal')?.classList.remove('open');
+}
+
+function toggleSignLabel(label) {
+  signLabelPrefs[label] = !isSignLabelEnabled(label);
+  saveSignLabelPrefs();
+  updateSignToggleBtn();
+  renderSignModal();
+  refreshSignLabels();
+}
+
+function toggleSignGroup(groupId) {
+  const g = SIGN_GROUPS.find(x => x.id === groupId);
+  if (!g) return;
+  const next = !g.items.every(it => isSignLabelEnabled(it.label));
+  for (const it of g.items) signLabelPrefs[it.label] = next;
+  saveSignLabelPrefs();
+  updateSignToggleBtn();
+  renderSignModal();
+  refreshSignLabels();
+}
+
+function setAllSignLabels(enabled) {
+  for (const g of SIGN_GROUPS) {
+    for (const it of g.items) signLabelPrefs[it.label] = !!enabled;
+  }
+  saveSignLabelPrefs();
+  updateSignToggleBtn();
+  renderSignModal();
+  refreshSignLabels();
+}
+
+/** 大台節目（キリ番）判定: 価格帯に応じた節目の ±1.5% 以内か */
+function isNearRoundNumber(price) {
+  if (!price || price <= 0) return false;
+  let step = 100;
+  if (price >= 20000) step = 5000;
+  else if (price >= 5000) step = 1000;
+  else if (price >= 1000) step = 500;
+  else if (price < 100) step = 10;
+  const nearest = Math.round(price / step) * step;
+  if (nearest <= 0) return false;
+  return Math.abs(price - nearest) / nearest <= 0.015;
+}
+
+/** 指定バーの移動平均値を取得 */
+function getMaVal(period, idx) {
+  const arr = allMAs[period];
+  if (!arr || idx < 0 || idx >= arr.length) return null;
+  const v = arr[idx]?.value;
+  return (v != null && isFinite(v)) ? v : null;
+}
+
+/** 過去N本の出来高平均（当日除く） */
+function getAvgVolume(idx, n = 20) {
+  let sum = 0, cnt = 0;
+  const start = Math.max(0, idx - n);
+  for (let j = start; j < idx; j++) {
+    const v = allCandles[j]?.volume;
+    if (v > 0) { sum += v; cnt++; }
+  }
+  return cnt > 0 ? sum / cnt : 0;
+}
+
+/** 過去N本の最高値（当日除く） */
+function getRecentHigh(idx, n = 60) {
+  let hi = -Infinity;
+  const start = Math.max(0, idx - n);
+  for (let j = start; j < idx; j++) {
+    if (allCandles[j]?.high > hi) hi = allCandles[j].high;
+  }
+  return hi;
+}
+
+/** 連続同色（陽線/陰線）または起点からの日柄本数をカウント */
+function countTrendBars(idx, dir) {
+  let cnt = 0;
+  for (let j = idx; j >= 0 && cnt < 30; j--) {
+    const c = allCandles[j];
+    const ma5 = getMaVal(5, j);
+    if (!c || ma5 == null) break;
+    if (dir === 'up' ? (c.close >= ma5) : (c.close <= ma5)) cnt++;
+    else break;
+  }
+  return cnt;
+}
+
+/** 指定バーのサイン一覧を評価して優先順位順に最大2件返す */
+function evalBarSigns(idx) {
+  if (idx < 2 || idx >= allCandles.length) return [];
+  const cached = signLabelCache.get(idx);
+  if (cached) return cached;
+
+  const c = allCandles[idx];
+  const prev = allCandles[idx - 1];
+  const prev2 = allCandles[idx - 2];
+  if (!c || !prev || !prev2) return [];
+
+  const sma5   = getMaVal(5, idx);
+  const sma20  = getMaVal(20, idx);
+  const sma50  = getMaVal(50, idx);
+  const sma100 = getMaVal(100, idx);
+  const pSma5   = getMaVal(5, idx - 1);
+  const pSma20  = getMaVal(20, idx - 1);
+  const pSma50  = getMaVal(50, idx - 1);
+  const pSma100 = getMaVal(100, idx - 1);
+  const p2Sma5  = getMaVal(5, idx - 2);
+
+  const isBull = c.close > c.open;
+  const isBear = c.close < c.open;
+  const prevBull = prev.close > prev.open;
+  const prevBear = prev.close < prev.open;
+  const range = c.high - c.low;
+  const body = Math.abs(c.close - c.open);
+  const isKoma = range > 0 && body <= range * 0.3;
+  const hasUpperWick = range > 0 && (c.high - Math.max(c.open, c.close)) >= range * 0.35;
+  const hasLowerWick = range > 0 && (Math.min(c.open, c.close) - c.low) >= range * 0.35;
+
+  const dev5   = sma5   ? ((c.close - sma5) / sma5) * 100 : null;
+  const dev20  = sma20  ? ((c.close - sma20) / sma20) * 100 : null;
+  const dev50  = sma50  ? ((c.close - sma50) / sma50) * 100 : null;
+  const dev100 = sma100 ? ((c.close - sma100) / sma100) * 100 : null;
+
+  const signs = [];
+  const pushSign = (kind, label, alert, color, pos, prio) => {
+    if (!isSignLabelEnabled(label)) return;
+    signs.push({ kind, label, alert, color, pos, prio });
+  };
+
+  // --- 基本シグナルフラグ ---
+  const isKafunshin = isBull && sma5 != null && pSma5 != null && c.close > sma5 && prev.close <= pSma5 && sma5 >= pSma5;
+  const isGyakuKafunshin = isBear && sma5 != null && pSma5 != null && c.close < sma5 && prev.close >= pSma5 && sma5 <= pSma5;
+
+  const isPPPNow = sma5 != null && sma20 != null && sma50 != null && sma100 != null &&
+                   sma5 > sma20 && sma20 > sma50 && sma50 > sma100;
+  const isPPPPrev = pSma5 != null && pSma20 != null && pSma50 != null && pSma100 != null &&
+                    pSma5 > pSma20 && pSma20 > pSma50 && pSma50 > pSma100;
+  const isGyakuPPPNow = sma5 != null && sma20 != null && sma50 != null && sma100 != null &&
+                        sma5 < sma20 && sma20 < sma50 && sma50 < sma100;
+  const isGyakuPPPPrev = pSma5 != null && pSma20 != null && pSma50 != null && pSma100 != null &&
+                         pSma5 < pSma20 && pSma20 < pSma50 && pSma50 < pSma100;
+
+  const isBuyMonowakare = isBull && sma5 != null && pSma5 != null && p2Sma5 != null && sma20 != null && pSma20 != null &&
+                          sma5 > sma20 && sma20 > pSma20 && pSma5 <= p2Sma5 && sma5 > pSma5 && c.close > sma5;
+  const isSellMonowakare = isBear && sma5 != null && pSma5 != null && p2Sma5 != null && sma20 != null && pSma20 != null &&
+                           sma5 < sma20 && sma20 < pSma20 && pSma5 >= p2Sma5 && sma5 < pSma5 && c.close < sma5;
+
+  const isBreakUpMidLong = isBull && (
+    (sma20 != null && pSma20 != null && prev.close <= pSma20 && c.close > sma20) ||
+    (sma50 != null && pSma50 != null && prev.close <= pSma50 && c.close > sma50) ||
+    (sma100 != null && pSma100 != null && prev.close <= pSma100 && c.close > sma100)
+  );
+  const isBreakDnMidLong = isBear && (
+    (sma20 != null && pSma20 != null && prev.close >= pSma20 && c.close < sma20) ||
+    (sma50 != null && pSma50 != null && prev.close >= pSma50 && c.close < sma50)
+  );
+
+  const isBuyOshime = isBull && sma5 != null && pSma5 != null && sma5 > pSma5 &&
+                      c.low <= sma5 * 1.005 && c.close > sma5 && prev.close >= pSma5;
+
+  const hasBuySignal = isKafunshin || (isBull && isPPPNow && !isPPPPrev) || isBuyMonowakare || isBreakUpMidLong || isBuyOshime;
+  const hasSellSignal = isGyakuKafunshin || (isBear && isGyakuPPPNow && !isGyakuPPPPrev) || isSellMonowakare || isBreakDnMidLong;
+
+  // --- 5. 見送り・NGフィルター ---
+  const isBuyOverheated = (dev5 != null && dev5 >= 4.0) || (dev20 != null && dev20 >= 6.0) ||
+                          (dev50 != null && dev50 >= 7.0) || (dev100 != null && dev100 >= 10.0);
+  const isSellOverheated = (dev5 != null && dev5 <= -3.0) || (dev20 != null && dev20 <= -4.5) ||
+                           (dev50 != null && dev50 <= -8.0) || (dev100 != null && dev100 <= -9.0);
+  const isDenseB = dev20 != null && dev50 != null && dev100 != null &&
+                   Math.abs(dev20) <= 2.0 && Math.abs(dev50) <= 2.0 && Math.abs(dev100) <= 2.0;
+  const isUpTrend = sma50 != null && pSma50 != null && sma100 != null && pSma100 != null &&
+                    c.close > sma100 && sma50 > pSma50 && sma100 > pSma100;
+  const isDnTrend = sma50 != null && pSma50 != null && sma100 != null && pSma100 != null &&
+                    c.close < sma100 && sma50 < pSma50 && sma100 < pSma100;
+
+  if ((hasBuySignal || isBull) && isBuyOverheated) {
+    pushSign('ng', 'NG:高値', '[NG] 乖離過大・飛びつき禁止', '#FFD54F', 'above', 4);
+  }
+  if ((hasSellSignal || isBear) && isSellOverheated) {
+    pushSign('ng', 'NG:突込', '[NG] 売られ過ぎ・突っ込み禁止', '#FFD54F', 'below', 4);
+  }
+  if (hasSellSignal && isUpTrend) {
+    pushSign('ng', 'NG:逆売', '[NG] 上向き中長期線・売り禁止', '#FFD54F', 'above', 4);
+  }
+  if ((hasBuySignal || hasSellSignal) && isDenseB) {
+    pushSign('ng', 'NG:密集', '[NG] 移動平均線密集・見送り', '#90A4AE', 'above', 4);
+  }
+
+  // --- 注意系フィルター ---
+  if (hasBuySignal && isDnTrend) {
+    pushSign('warn', '注:逆買', '[注] 下落トレンド・短期限定', '#FFB74D', 'below', 1);
+  }
+  const recentHigh = getRecentHigh(idx, 60);
+  const nearRangeTop = recentHigh > 0 && c.high >= recentHigh * 0.985 && (hasUpperWick || isBear);
+  if ((isNearRoundNumber(c.close) && (hasUpperWick || isKoma)) || nearRangeTop) {
+    pushSign('warn', '注:節目', '[注] キリ番/レンジ端・警戒', '#FFB74D', 'above', 1);
+  }
+  const avgVol = getAvgVolume(idx, 20);
+  if (avgVol > 0 && c.volume >= avgVol * 3 && isBear && hasLowerWick) {
+    pushSign('warn', '注:底打', '[注] 出来高急増・反発警戒', '#FFB74D', 'below', 1);
+  }
+
+  // --- 1. 買いエントリー（NG除外フィルターに該当しない場合のみ表示） ---
+  if (!isBuyOverheated && !isDenseB) {
+    if (isBull && isPPPNow && !isPPPPrev) {
+      pushSign('buy', '買:PPP', '[買] 完全PPP・上昇初動', '#00E676', 'below', 2);
+    } else if (isKafunshin) {
+      pushSign('buy', '買:下半身', '[買] 陽線・5日線上抜け', '#00E676', 'below', 2);
+    } else if (isBuyMonowakare) {
+      pushSign('buy', '買:物別れ', '[買] 5日線反発・再上昇', '#00E676', 'below', 2);
+    } else if (isBreakUpMidLong) {
+      pushSign('buy', '買:線抜け', '[買] 20/50/100日線突破', '#00E676', 'below', 2);
+    } else if (isBuyOshime) {
+      pushSign('buy', '買:押し目', '[買] 5日線タッチ陽線', '#00E676', 'below', 2);
+    }
+  }
+
+  // --- 2. 売りエントリー（NG除外フィルターに該当しない場合のみ表示） ---
+  if (!isSellOverheated && !isUpTrend && !isDenseB) {
+    if (isBear && isGyakuPPPNow && !isGyakuPPPPrev) {
+      pushSign('sell', '売:逆PPP', '[売] 逆PPP・下落加速', '#B388FF', 'above', 2);
+    } else if (isGyakuKafunshin) {
+      pushSign('sell', '売:逆下', '[売] 陰線・5日線下抜け', '#B388FF', 'above', 2);
+    } else if (isSellMonowakare) {
+      pushSign('sell', '売:戻り', '[売] 5日線反落・戻り売り', '#B388FF', 'above', 2);
+    } else if (isBreakDnMidLong) {
+      pushSign('sell', '売:線割れ', '[売] 20/50日線割り込み', '#B388FF', 'above', 2);
+    }
+  }
+
+  // --- 3 & 4. 保有ポジション・履歴連動サイン（注目バー cursor 上で評価） ---
+  if (idx === cursor) {
+    const hasBuy = tLotsBuy.length > 0;
+    const hasSell = tLotsSell.length > 0;
+    const avgBuy = avgLotPrice(tLotsBuy);
+    const avgSell = avgLotPrice(tLotsSell);
+    const buyRetPct = hasBuy && avgBuy > 0 ? ((c.close - avgBuy) / avgBuy) * 100 : 0;
+    const sellRetPct = hasSell && avgSell > 0 ? ((avgSell - c.close) / avgSell) * 100 : 0;
+
+    // 損切りライン到達 (-2.5%〜-3%)
+    if ((hasBuy && buyRetPct <= -2.5) || (hasSell && sellRetPct <= -2.5)) {
+      pushSign('cut', '切:-3%', '[切] 損切りライン到達・即撤退', '#FF3D00', hasBuy ? 'above' : 'below', 5);
+    }
+    // 5日線逆行（損切り or 利確）
+    if (hasBuy && isGyakuKafunshin) {
+      if (buyRetPct < 0) {
+        pushSign('cut', '切:5日割', '[切] 5日線逆行・一括損切り', '#FF3D00', 'above', 5);
+      } else {
+        pushSign('tp', '利:5日割', '[利] 5日線逆行・手仕舞い', '#00E5FF', 'above', 3);
+      }
+    }
+    if (hasSell && isKafunshin) {
+      if (sellRetPct < 0) {
+        pushSign('cut', '切:5日抜', '[切] 5日線逆行・一括損切り', '#FF3D00', 'below', 5);
+      } else {
+        pushSign('tp', '利:5日抜', '[利] 5日線逆行・手仕舞い', '#00E5FF', 'below', 3);
+      }
+    }
+    // ドテン時（買い玉残存で新規売りサイン）
+    if (hasBuy && !hasSell && hasSellSignal && (!isUpTrend)) {
+      pushSign('cut', '切:全決済', '[切] ヘッジ禁止・買い玉全切り', '#FF3D00', 'above', 5);
+    }
+    // 連続逆行足
+    if (hasBuy && isBear && prevBear && buyRetPct > 0) {
+      pushSign('tp', '利:陰2', '[利] 反転足2本・利確目安', '#00E5FF', 'above', 3);
+    }
+    if (hasSell && isBull && prevBull && sellRetPct > 0) {
+      pushSign('tp', '利:陽2', '[利] 反転足2本・利確目安', '#00E5FF', 'below', 3);
+    }
+    // 下落後の初陽線・コマ（売り玉保有時または下げ過ぎ圏）
+    if (hasSell && prevBear && isBull && (isKoma || (dev20 != null && dev20 <= -10))) {
+      pushSign('tp', '利:反発', '[利] 陽線コマ出現・即利確', '#00E5FF', 'below', 3);
+    }
+    // 節目・中長期線タッチ（利確）
+    const touchMidLong = (sma50 != null && c.high >= sma50 * 0.995 && c.low <= sma50 * 1.005) ||
+                         (sma100 != null && c.high >= sma100 * 0.995 && c.low <= sma100 * 1.005) ||
+                         isNearRoundNumber(c.close);
+    if (hasBuy && buyRetPct > 0 && touchMidLong && (isKoma || hasUpperWick)) {
+      pushSign('tp', '利:節目', '[利] 節目到達・失速サイン', '#00E5FF', 'above', 3);
+    }
+    if (hasSell && sellRetPct > 0 && touchMidLong && (isKoma || hasLowerWick)) {
+      pushSign('tp', '利:節目', '[利] 節目到達・失速サイン', '#00E5FF', 'below', 3);
+    }
+    // 日柄（9の法則）
+    const upDays = hasBuy ? countTrendBars(idx, 'up') : 0;
+    const dnDays = hasSell ? countTrendBars(idx, 'dn') : 0;
+    if ((hasBuy && [9, 12, 16].includes(upDays) && (isKoma || isBear)) ||
+        (hasSell && [9, 14, 16].includes(dnDays) && (isKoma || isBull))) {
+      pushSign('tp', '利:9本目', '[利] 日柄到達・手仕舞い警戒', '#00E5FF', hasBuy ? 'above' : 'below', 3);
+    }
+    // ヘッジ利確時の本体撤退警告
+    if (hasBuy && hasSell && isBull && ((sma20 != null && c.close < sma20) || (sma50 != null && c.close < sma50))) {
+      pushSign('warn', '注:本体切', '[注] 20/50日線割れ・本体も撤退', '#FFB74D', 'above', 1);
+    }
+    // メンタル警告（2連敗 / 同日〜翌日ドテン）
+    const closedHist = tHistory.filter(h => h.code === currentCode && h.entry != null);
+    if (closedHist.length >= 2 && closedHist[0].pnl < 0 && closedHist[1].pnl < 0) {
+      pushSign('warn', '注:2連敗', '[注] 2連敗・敗因メモ入力', '#FFB74D', 'above', 1);
+    }
+    if (closedHist.length >= 1 && closedHist[0].pnl < 0) {
+      const lossIdx = candleIdxMap.get(toDateStr(closedHist[0].time));
+      if (lossIdx != null && (idx - lossIdx) <= 1 && (hasBuySignal || hasSellSignal)) {
+        pushSign('warn', '注:様子見', '[注] 損切り直後・1日休止', '#FFB74D', 'above', 1);
+      }
+    }
+  }
+
+  // 優先順位 (切 > NG > 利 > 買/売 > 注) でソートし重複ラベルを除いて最大2件に制限
+  signs.sort((a, b) => b.prio - a.prio);
+  const result = [];
+  const seen = new Set();
+  for (const s of signs) {
+    if (seen.has(s.label)) continue;
+    seen.add(s.label);
+    result.push(s);
+    if (result.length >= 2) break;
+  }
+
+  signLabelCache.set(idx, result);
+  return result;
+}
+
+/** 日足ローソク足の上下に売買・利確・損切り・NGサインを描画する SeriesPrimitive */
+function createSignLabelPrimitive(getSeries) {
+  let chartInst = null;
+  let reqUpdate = null;
+
+  const renderer = {
+    draw(target) {
+      if (!signVisible || !chartInst) return;
+      const series = getSeries();
+      if (!series || !allCandles.length) return;
+
+      target.useBitmapCoordinateSpace(({ context: ctx, bitmapSize, horizontalPixelRatio, verticalPixelRatio }) => {
+        const paneW = bitmapSize.width / horizontalPixelRatio;
+        const paneH = bitmapSize.height / verticalPixelRatio;
+        if (paneW <= 2 || paneH <= 2) return;
+
+        const ts = chartInst.timeScale();
+        const range = ts.getVisibleLogicalRange();
+        if (!range) return;
+
+        const from = Math.max(0, Math.floor(range.from) - 1);
+        const to = Math.min(Math.ceil(range.to) + 1, allCandles.length - 1);
+
+        const fontPx = Math.max(9, Math.round(10 * verticalPixelRatio));
+        const lineStep = Math.round(13 * verticalPixelRatio);
+        ctx.save();
+        ctx.font = `700 ${fontPx}px 'Noto Sans JP', 'Roboto Mono', sans-serif`;
+        ctx.textAlign = 'center';
+        ctx.lineJoin = 'round';
+        ctx.lineWidth = Math.max(2, Math.round(3 * horizontalPixelRatio));
+        ctx.strokeStyle = 'rgba(15, 17, 23, 0.92)';
+
+        let lastAboveRight = -Infinity;
+        let lastBelowRight = -Infinity;
+        const gapPx = Math.round(4 * horizontalPixelRatio);
+
+        for (let i = from; i <= to; i++) {
+          const d = series.dataByIndex(i, 0);
+          if (!d || d.high == null || d.low == null) continue;
+          const signs = evalBarSigns(i);
+          if (!signs.length) continue;
+
+          const x = ts.logicalToCoordinate(i);
+          const yHigh = series.priceToCoordinate(d.high);
+          const yLow = series.priceToCoordinate(d.low);
+          if (x === null || yHigh === null || yLow === null) continue;
+          if (x < -40 || x > paneW + 40) continue;
+
+          const drawX = Math.round(x * horizontalPixelRatio);
+          const hasTradeLabel = tradeLabelsDaily.has(toDateStr(d.time));
+          const aboveOffset = hasTradeLabel ? 19 : 5;
+          const isCur = (i === cursor);
+
+          const aboveList = signs.filter(s => s.pos === 'above');
+          const belowList = signs.filter(s => s.pos === 'below');
+
+          if (aboveList.length) {
+            const maxW = Math.max(...aboveList.map(s => ctx.measureText(s.label).width));
+            const leftEdge = drawX - maxW / 2;
+            if (isCur || leftEdge >= lastAboveRight + gapPx) {
+              ctx.textBaseline = 'bottom';
+              const baseY = Math.round(Math.max(14, yHigh - aboveOffset) * verticalPixelRatio);
+              for (let k = 0; k < aboveList.length; k++) {
+                const s = aboveList[k];
+                const dy = Math.max(Math.round(12 * verticalPixelRatio), baseY - k * lineStep);
+                ctx.strokeText(s.label, drawX, dy);
+                ctx.fillStyle = s.color;
+                ctx.fillText(s.label, drawX, dy);
+              }
+              lastAboveRight = drawX + maxW / 2;
+            }
+          }
+
+          if (belowList.length) {
+            const maxW = Math.max(...belowList.map(s => ctx.measureText(s.label).width));
+            const leftEdge = drawX - maxW / 2;
+            if (isCur || leftEdge >= lastBelowRight + gapPx) {
+              ctx.textBaseline = 'top';
+              const baseY = Math.round(Math.min(paneH - 16, yLow + 5) * verticalPixelRatio);
+              for (let k = 0; k < belowList.length; k++) {
+                const s = belowList[k];
+                const dy = Math.min(Math.round((paneH - 12) * verticalPixelRatio), baseY + k * lineStep);
+                ctx.strokeText(s.label, drawX, dy);
+                ctx.fillStyle = s.color;
+                ctx.fillText(s.label, drawX, dy);
+              }
+              lastBelowRight = drawX + maxW / 2;
+            }
+          }
+        }
+        ctx.restore();
+      });
+    },
+  };
+
+  const paneViews = [{
+    zOrder() { return 'top'; },
+    renderer() { return renderer; },
+  }];
+
+  return {
+    attached(param) {
+      chartInst = param.chart;
+      reqUpdate = param.requestUpdate;
+      if (reqUpdate) signLabelUpdaters.push(reqUpdate);
+    },
+    detached() {
+      if (reqUpdate) {
+        const idx = signLabelUpdaters.indexOf(reqUpdate);
+        if (idx >= 0) signLabelUpdaters.splice(idx, 1);
       }
       chartInst = null;
       reqUpdate = null;
@@ -2479,6 +3099,10 @@ function initChart() {
   candleSeriesW.attachPrimitive(createTradeLabelPrimitive(() => tradeLabelsWeekly, () => candleSeriesW));
   candleSeriesM.attachPrimitive(createTradeLabelPrimitive(() => tradeLabelsMonthly, () => candleSeriesM));
 
+  // --- トレードサインラベル (日足ローソク足上下 zOrder: 'top') ---
+  candleSeries.attachPrimitive(createSignLabelPrimitive(() => candleSeries));
+  updateSignToggleBtn();
+
   setupWrapTouchZoom();
   setupRangeSelect('chart-daily',   () => chart,  () => candleSeries);
   setupRangeSelect('chart-weekly',  () => chartW, () => candleSeriesW);
@@ -2897,6 +3521,7 @@ function refreshChart() {
 
   lastRenderedCursor = renderEnd;
   syncWMToDailyRange();
+  refreshSignLabels();
 }
 
 /** 1日進む際のO(1)差分更新 */
@@ -3216,6 +3841,13 @@ function goNext() {
   }
   lastCrosshairKey = 'cursor_' + cursor;
   showBarInfo(cursor);
+  refreshCursorSignLabels(cursor - 1);
+  if (signVisible && cursor === maxCursor) {
+    const signs = evalBarSigns(cursor);
+    if (signs.length) {
+      showTradeToast(signs.map(s => s.alert).join(' / '));
+    }
+  }
 }
 
 /** 1日戻る（めくったチャートは残したまま、画面右側基準で注目バーを左へ移動） */
@@ -3226,6 +3858,7 @@ function goPrev() {
   setCursorCrosshair(cursor);
   lastCrosshairKey = 'cursor_' + cursor;
   showBarInfo(cursor);
+  refreshCursorSignLabels(cursor + 1);
 }
 
 /** 最新バーへジャンプ */
@@ -3657,7 +4290,7 @@ document.addEventListener('keydown', e => {
     case 'End':
       e.preventDefault(); stopAuto(); goLatest(); break;
     case 'Escape':
-      stopAuto(); closeModal(); closeHistory(); closeDisplayModal(); break;
+      stopAuto(); closeModal(); closeHistory(); closeDisplayModal(); closeSignModal(); break;
     // ズームショートカット
     case '+': case '=': case ';':
       e.preventDefault(); zoomIn(); break;
@@ -3677,6 +4310,9 @@ document.getElementById('hist-modal').addEventListener('click', e => {
 });
 document.getElementById('disp-modal').addEventListener('click', e => {
   if (e.target === e.currentTarget) closeDisplayModal();
+});
+document.getElementById('sign-modal').addEventListener('click', e => {
+  if (e.target === e.currentTarget) closeSignModal();
 });
 
 /* ======================================================
@@ -4054,6 +4690,7 @@ function updateTradePanel(currentPrice) {
       elPend.style.display = 'none';
     }
   }
+  refreshCursorSignLabels(-1);
 }
 
 function addHistory(time, type, qty, price, pnl, entry, closedLots = null, candleIdx = null) {
