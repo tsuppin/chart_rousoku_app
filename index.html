@@ -1879,12 +1879,7 @@ function createTradeLabelPrimitive(getLabelMap, getSeries) {
         if (!range) return;
 
         const from = Math.max(0, Math.floor(range.from) - 1);
-        const maxLabelIdx = labelMap === tradeLabelsDaily
-          ? cursor
-          : (labelMap === tradeLabelsWeekly
-              ? dailyIdxToSeriesPos(cursor, curWeekly, 'W')
-              : dailyIdxToSeriesPos(cursor, curMonthly, 'M'));
-        const to = Math.min(Math.ceil(range.to) + 1, from + 3000, maxLabelIdx);
+        const to = Math.min(Math.ceil(range.to) + 1, from + 3000);
 
         const fontPx = Math.max(9, Math.round(11 * verticalPixelRatio));
         ctx.save();
@@ -2485,7 +2480,7 @@ function createSignLabelPrimitive(getSeries) {
         if (!range) return;
 
         const from = Math.max(0, Math.floor(range.from) - 1);
-        const to = Math.min(Math.ceil(range.to) + 1, allCandles.length - 1, cursor);
+        const to = Math.min(Math.ceil(range.to) + 1, allCandles.length - 1);
 
         const fontPx = Math.max(9, Math.round(10 * verticalPixelRatio));
         const lineStep = Math.round(13 * verticalPixelRatio);
@@ -3148,11 +3143,6 @@ function initChart() {
     'M'
   ));
 
-  // --- cursor より右の未来バーを隠すマスク (日足・週足・月足すべてに適用、ラベルより先にアタッチして背面に描画) ---
-  candleSeries.attachPrimitive(createFutureMaskPrimitive(() => cursor));
-  candleSeriesW.attachPrimitive(createFutureMaskPrimitive(() => dailyIdxToSeriesPos(cursor, curWeekly, 'W')));
-  candleSeriesM.attachPrimitive(createFutureMaskPrimitive(() => dailyIdxToSeriesPos(cursor, curMonthly, 'M')));
-
   // --- 売買建玉ラベル (ローソク足上部 zOrder: 'top') ---
   candleSeries.attachPrimitive(createTradeLabelPrimitive(() => tradeLabelsDaily, () => candleSeries));
   candleSeriesW.attachPrimitive(createTradeLabelPrimitive(() => tradeLabelsWeekly, () => candleSeriesW));
@@ -3551,7 +3541,7 @@ async function switchStock(code) {
 function refreshChart() {
   hideAllRangeBoxes();
   if (!allCandles.length) return;
-  const renderEnd = cursor;
+  const renderEnd = Math.max(cursor, maxCursor);
   
   const slicedD = allCandles.slice(0, renderEnd + 1);
   candleSeries.setData(slicedD);
@@ -3808,7 +3798,7 @@ function syncWMToDailyRange(explicitDailyIdx) {
     const needApplySpacing = Math.abs(sp - lastSyncedWMSpacing) > 0.001;
     if (needApplySpacing) lastSyncedWMSpacing = sp;
 
-    const dRange = chart.timeScale().getVisibleLogicalRange();
+    const dRange = explicitDailyIdx === undefined ? chart.timeScale().getVisibleLogicalRange() : null;
     const maxD = Math.min(Math.max(cursor, maxCursor), allCandles.length - 1);
     const dTo = explicitDailyIdx !== undefined
       ? explicitDailyIdx
@@ -3844,7 +3834,8 @@ function scrollKeepZoom() {
   const prevSync = syncingBarSpacing;
   syncingBarSpacing = true;
   try {
-    chart.timeScale().scrollToPosition(3, false);
+    const maxD = Math.min(Math.max(cursor, maxCursor), allCandles.length - 1);
+    chart.timeScale().scrollToPosition(3 - (maxD - cursor), false);
     syncWMToDailyRange(cursor);
   } catch (_) {}
   requestAnimationFrame(() => { syncingBarSpacing = prevSync; });
@@ -3897,12 +3888,24 @@ function clearCursorCrosshair() {
 function goNext() {
   if (!allCandles.length || cursor >= allCandles.length - 1) return;
   cursor++;
-  if (cursor > maxCursor) maxCursor = cursor;
-  executePending(cursor);    // 翌日寄付約定モードの注文をこのバーの始値で約定
-  settleExpiredLots(cursor); // 制度信用6ヶ月期日到来の建玉をこのバーの始値で自動決済
-  stepForwardChart();        // O(1)差分更新
-  scrollKeepZoom();
-  clearCursorCrosshair();
+  if (cursor > maxCursor) {
+    maxCursor = cursor;
+    executePending(cursor);    // 翌日寄付約定モードの注文をこのバーの始値で約定
+    settleExpiredLots(cursor); // 制度信用6ヶ月期日到来の建玉をこのバーの始値で自動決済
+    stepForwardChart();        // O(1)差分更新
+    scrollKeepZoom();
+    clearCursorCrosshair();
+  } else {
+    // すでに表示済みの期間を進む場合も、翌日寄付注文・期日決済を処理してクロスヘアを更新
+    executePending(cursor);
+    settleExpiredLots(cursor);
+    scrollKeepZoom();
+    if (cursor === maxCursor) {
+      clearCursorCrosshair();
+    } else {
+      setCursorCrosshair(cursor);
+    }
+  }
   lastCrosshairKey = 'cursor_' + cursor;
   showBarInfo(cursor);
   if (signVisible) {
@@ -3913,13 +3916,12 @@ function goNext() {
   }
 }
 
-/** 1日戻る（1日前のローソク足を右端基準に更新し、日足・週足・月足を完全一致させる） */
+/** 1日戻る（これまでに表示されたチャートを残したまま、注目バーを1日左へ移動） */
 function goPrev() {
   if (!allCandles.length || cursor <= 0) return;
   cursor--;
-  stepBackwardChart();
   scrollKeepZoom();
-  clearCursorCrosshair();
+  setCursorCrosshair(cursor);
   lastCrosshairKey = 'cursor_' + cursor;
   showBarInfo(cursor);
 }
@@ -3940,7 +3942,7 @@ function goStart() {
   if (!allCandles.length) return;
   stopAuto();
   cursor = Math.max(0, Math.min(maxCursor, allCandles.length - 1));
-  refreshChart();
+  if (lastRenderedCursor < maxCursor) refreshChart();
   scrollKeepZoom();
   clearCursorCrosshair();
   lastCrosshairKey = 'cursor_' + cursor;
@@ -4967,9 +4969,13 @@ function jumpToHistory(idx) {
     refreshChart();
     showBarInfo(cursor);
   } else {
+    // すでに表示済みの期間（maxCursorまで）を消さずに維持しつつ、注目バーを targetIdx へ移動
     cursor = targetIdx;
-    clearCursorCrosshair();
-    refreshChart();
+    if (cursor === maxCursor) {
+      clearCursorCrosshair();
+    } else {
+      setCursorCrosshair(cursor);
+    }
     lastCrosshairKey = 'cursor_' + cursor;
     showBarInfo(cursor);
   }
