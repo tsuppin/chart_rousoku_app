@@ -300,6 +300,10 @@
     }
     .tp-arrow:hover { background: var(--active); transform: scale(1.05); }
     .tp-arrow:active { transform: scale(0.95); }
+    .tp-arrow-sell { background: rgba(33, 150, 243, 0.14); border-color: rgba(33, 150, 243, 0.36); color: #c5e1fa; }
+    .tp-arrow-sell:hover { background: rgba(33, 150, 243, 0.25); border-color: rgba(66, 165, 245, 0.62); }
+    .tp-arrow-buy { background: rgba(242, 54, 69, 0.14); border-color: rgba(242, 54, 69, 0.36); color: #f9cfd3; }
+    .tp-arrow-buy:hover { background: rgba(242, 54, 69, 0.25); border-color: rgba(242, 54, 69, 0.62); }
     
     .tp-pos-count { font-size: 22px; font-weight: 700; font-family: 'Roboto Mono', monospace; margin: 4px 0; flex-shrink: 0; }
     
@@ -960,11 +964,11 @@
         </div>
       </div>
       <div class="tp-actions">
-        <button class="tp-btn tp-btn-disp" onclick="openDisplayModal()" title="MA・ロウソク・終値の表示と線の太さを設定">表示</button>
-        <button id="btn-sign-toggle" class="tp-btn tp-btn-disp" onclick="openSignModal()" title="サインラベルごとの表示/非表示を設定">サイン</button>
+        <button id="btn-random" class="tp-btn tp-btn-rand" onclick="pickRandomStock()" title="選択中のカテゴリからランダム表示">🎲</button>
         <button class="tp-btn tp-btn-nav" onclick="goMiddle()" title="取得したチャート期間の真ん中へ移動">中央</button>
         <button class="tp-btn tp-btn-nav" onclick="goStart()" title="最後に表示されていたローソク足へ戻る">最初</button>
-        <button id="btn-random" class="tp-btn tp-btn-rand" onclick="pickRandomStock()" title="選択中のカテゴリからランダム表示">🎲</button>
+        <button class="tp-btn tp-btn-disp" onclick="openDisplayModal()" title="MA・ロウソク・終値の表示と線の太さを設定">表示</button>
+        <button id="btn-sign-toggle" class="tp-btn tp-btn-disp" onclick="openSignModal()" title="サインラベルごとの表示/非表示を設定">サイン</button>
         <button class="tp-btn tp-btn-hist" onclick="showHistory()">取引履歴</button>
       </div>
     </div>
@@ -989,9 +993,9 @@
         <!-- 売り: タイトル + ▲数字▼ を横並び -->
         <div class="tp-pos-col" style="flex-direction: row; align-items: center; gap: 3px;">
           <div class="tp-pos-title down-color" style="margin-bottom: 0;">売</div>
-          <button class="tp-arrow" onclick="changePos('sell', 1)">▲</button>
+          <button class="tp-arrow tp-arrow-sell" onclick="changePos('sell', 1)">▲</button>
           <div class="tp-pos-count down-color" id="pos-sell" style="font-size: 18px; margin: 0 2px; min-width: 14px; text-align: center;">0</div>
-          <button class="tp-arrow" onclick="changePos('sell', -1)">▼</button>
+          <button class="tp-arrow tp-arrow-sell" onclick="changePos('sell', -1)">▼</button>
           <div style="font-size: 9px; color: var(--dim); display: none;" id="avg-sell-price">avg: -</div>
         </div>
         
@@ -1001,9 +1005,9 @@
 
         <!-- 買い: タイトル + ▲数字▼ を横並び -->
         <div class="tp-pos-col" style="flex-direction: row; align-items: center; gap: 3px;">
-          <button class="tp-arrow" onclick="changePos('buy', -1)">▼</button>
+          <button class="tp-arrow tp-arrow-buy" onclick="changePos('buy', -1)">▼</button>
           <div class="tp-pos-count up-color" id="pos-buy" style="font-size: 18px; margin: 0 2px; min-width: 14px; text-align: center;">0</div>
-          <button class="tp-arrow" onclick="changePos('buy', 1)">▲</button>
+          <button class="tp-arrow tp-arrow-buy" onclick="changePos('buy', 1)">▲</button>
           <div class="tp-pos-title up-color" style="margin-bottom: 0;">買</div>
           <div style="font-size: 9px; color: var(--dim); display: none;" id="avg-buy-price">avg: -</div>
         </div>
