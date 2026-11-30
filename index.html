@@ -471,6 +471,7 @@
       user-select: none;
       -webkit-user-select: none;
       -webkit-touch-callout: none;
+      touch-action: manipulation;
     }
 
     .btn.primary {
@@ -5153,8 +5154,10 @@ function copyHistoryAI() {
     let holdTimer = null;
     let repeatTimer = null;
     let activePointerId = null;
+    let isPressed = false;
 
     const stopHold = () => {
+      isPressed = false;
       if (holdTimer) { clearTimeout(holdTimer); holdTimer = null; }
       if (repeatTimer) { clearInterval(repeatTimer); repeatTimer = null; }
       if (activePointerId !== null) {
@@ -5165,9 +5168,10 @@ function copyHistoryAI() {
 
     const startHold = (e) => {
       if (e.button !== undefined && e.button !== 0 && e.pointerType === 'mouse') return;
-      if (activePointerId !== null) return;
+      if (isPressed || activePointerId !== null) return;
       stopAuto();
       stopHold();
+      isPressed = true;
       activePointerId = e.pointerId !== undefined ? e.pointerId : -1;
       try {
         if (e.pointerId !== undefined) btn.setPointerCapture(e.pointerId);
@@ -5176,20 +5180,33 @@ function copyHistoryAI() {
       // 押した瞬間にまず1日進める（または戻す）
       stepFn();
 
-      // 300ms以上押し続けたら連続めくり開始
+      // すでに離されていた場合は連続めくりを開始しない
+      if (!isPressed) return;
+
+      // 450ms以上押し続けたら連続めくり開始（通常タップでの誤連打を防止）
       holdTimer = setTimeout(() => {
+        if (!isPressed) return;
         repeatTimer = setInterval(() => {
-          if (btn.disabled) { stopHold(); return; }
+          if (!isPressed || btn.disabled) { stopHold(); return; }
           runThrottledStep(stepFn);
         }, 55);
-      }, 300);
+      }, 450);
     };
 
     btn.addEventListener('pointerdown', startHold);
     btn.addEventListener('pointerup', stopHold);
     btn.addEventListener('pointercancel', stopHold);
     btn.addEventListener('lostpointercapture', stopHold);
+    btn.addEventListener('pointerleave', (e) => {
+      if (e.pointerType === 'mouse') stopHold();
+    });
+    window.addEventListener('pointerup', stopHold);
+    window.addEventListener('pointercancel', stopHold);
+    window.addEventListener('mouseup', stopHold);
+    window.addEventListener('touchend', stopHold, { passive: true });
+    window.addEventListener('touchcancel', stopHold, { passive: true });
     window.addEventListener('blur', stopHold);
+    document.addEventListener('visibilitychange', () => { if (document.hidden) stopHold(); });
     btn.addEventListener('contextmenu', e => e.preventDefault());
     // キーボード操作（Enter / Space）でのクリック互換
     btn.addEventListener('click', e => {
