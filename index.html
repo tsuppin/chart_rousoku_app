@@ -1334,8 +1334,7 @@ const STOCK_INFO = {
   'GS':{'name':'ゴールドマン・サックス','cat':'us_stock'}, 'MS':{'name':'モルガン・スタンレー','cat':'us_stock'},
   'C':{'name':'シティグループ (Citigroup)','cat':'us_stock'}, 'AXP':{'name':'アメリカン・エキスプレス','cat':'us_stock'},
   'BLK':{'name':'ブラックロック (BlackRock)','cat':'us_stock'}, 'SCHW':{'name':'チャールズ・シュワブ','cat':'us_stock'},
-  'COF':{'name':'キャピタル・ワン','cat':'us_stock'}, 'USB':{'name':'USバンコープ','cat':'us_stock'},
-  'BK':{'name':'BNYメロン','cat':'us_stock'}, 'TRV':{'name':'トラベラーズ (Travelers)','cat':'us_stock'},
+  'COF':{'name':'キャピタル・ワン','cat':'us_stock'}, 'USB':{'name':'USバンコープ','cat':'us_stock'}, 'TRV':{'name':'トラベラーズ (Travelers)','cat':'us_stock'},
   'MET':{'name':'メットライフ (MetLife)','cat':'us_stock'}, 'AIG':{'name':'AIG','cat':'us_stock'},
   'LLY':{'name':'イーライリリー (Eli Lilly)','cat':'us_stock'}, 'UNH':{'name':'ユナイテッドヘルス','cat':'us_stock'},
   'JNJ':{'name':'ジョンソン・エンド・ジョンソン','cat':'us_stock'}, 'ABBV':{'name':'アッヴィ (AbbVie)','cat':'us_stock'},
@@ -1359,8 +1358,7 @@ const STOCK_INFO = {
   'MAR':{'name':'マリオット (Marriott)','cat':'us_stock'}, 'ORLY':{'name':'オライリー・オートモーティブ','cat':'us_stock'},
   'ROST':{'name':'ロス・ストアーズ (Ross)','cat':'us_stock'}, 'CPRT':{'name':'コパート (Copart)','cat':'us_stock'},
   'FAST':{'name':'ファステナル (Fastenal)','cat':'us_stock'}, 'PAYX':{'name':'ペイチェックス (Paychex)','cat':'us_stock'},
-  'PCAR':{'name':'パッカー (PACCAR)','cat':'us_stock'}, 'CTAS':{'name':'シンタス (Cintas)','cat':'us_stock'},
-  'EA':{'name':'エレクトロニック・アーツ (EA)','cat':'us_stock'}, 'GM':{'name':'ゼネラル・モーターズ (GM)','cat':'us_stock'},
+  'PCAR':{'name':'パッカー (PACCAR)','cat':'us_stock'}, 'CTAS':{'name':'シンタス (Cintas)','cat':'us_stock'}, 'GM':{'name':'ゼネラル・モーターズ (GM)','cat':'us_stock'},
   'F':{'name':'フォード・モーター (Ford)','cat':'us_stock'}, 'CAT':{'name':'キャタピラー (Caterpillar)','cat':'us_stock'},
   'BA':{'name':'ボーイング (Boeing)','cat':'us_stock'}, 'GE':{'name':'GEエアロスペース (GE)','cat':'us_stock'},
   'HON':{'name':'ハネウェル (Honeywell)','cat':'us_stock'}, 'RTX':{'name':'RTX (旧レイセオン)','cat':'us_stock'},
@@ -1577,8 +1575,7 @@ const STOCK_INFO = {
   '8136':{'name':'サンリオ','cat':'jp_stock'}, '8219':{'name':'青山商事','cat':'jp_stock'},
   '8227':{'name':'しまむら','cat':'jp_stock'}, '8233':{'name':'高島屋','cat':'jp_stock'},
   '8252':{'name':'丸井グループ','cat':'jp_stock'}, '8253':{'name':'クレディセゾン','cat':'jp_stock'},
-  '8267':{'name':'イオン','cat':'jp_stock'}, '8282':{'name':'ケーズホールディングス','cat':'jp_stock'},
-  '8303':{'name':'SBI新生銀行','cat':'jp_stock'}, '8304':{'name':'あおぞら銀行','cat':'jp_stock'},
+  '8267':{'name':'イオン','cat':'jp_stock'}, '8282':{'name':'ケーズホールディングス','cat':'jp_stock'}, '8304':{'name':'あおぞら銀行','cat':'jp_stock'},
   '8306':{'name':'三菱UFJ FG','cat':'jp_stock'}, '8308':{'name':'りそなHD','cat':'jp_stock'},
   '8309':{'name':'三井住友トラストHD','cat':'jp_stock'}, '8316':{'name':'三井住友FG','cat':'jp_stock'},
   '8331':{'name':'千葉銀行','cat':'jp_stock'}, '8334':{'name':'群馬銀行','cat':'jp_stock'},
@@ -1626,7 +1623,7 @@ const STOCK_INFO = {
   '9697':{'name':'カプコン','cat':'jp_stock'}, '9735':{'name':'セコム','cat':'jp_stock'},
   '9831':{'name':'ヤマダホールディングス','cat':'jp_stock'}, '9843':{'name':'ニトリホールディングス','cat':'jp_stock'},
   '9962':{'name':'ミスミグループ本社','cat':'jp_stock'}, '9983':{'name':'ファーストリテイリング','cat':'jp_stock'},
-  '9984':{'name':'ソフトバンクG','cat':'jp_stock'},
+  '9984':{'name':'ソフトバンクG','cat':'jp_stock'}
 };
 
 // MA設定（期間・色・シリーズキー）
@@ -1865,8 +1862,8 @@ function createFineGridPrimitive(getSeriesList, mode) {
         ctx.stroke();
         ctx.restore();
       });
-    },
-  };
+    }
+};
 
   const paneViews = [{
     zOrder() { return 'bottom'; },
@@ -1876,8 +1873,8 @@ function createFineGridPrimitive(getSeriesList, mode) {
   return {
     attached(param) { chartInst = param.chart; },
     detached() { chartInst = null; },
-    paneViews() { return paneViews; },
-  };
+    paneViews() { return paneViews; }
+};
 }
 
 /** 売買したローソク足の上に建玉数（売-買）を常時描画するプリミティブ */
@@ -1932,8 +1929,8 @@ function createTradeLabelPrimitive(getLabelMap, getSeries) {
         }
         ctx.restore();
       });
-    },
-  };
+    }
+};
 
   const paneViews = [{
     zOrder() { return 'top'; },
@@ -1954,8 +1951,8 @@ function createTradeLabelPrimitive(getLabelMap, getSeries) {
       chartInst = null;
       reqUpdate = null;
     },
-    paneViews() { return paneViews; },
-  };
+    paneViews() { return paneViews; }
+};
 }
 
 /* ======================================================
@@ -2456,8 +2453,8 @@ function createFutureMaskPrimitive(getTargetIdx) {
         ctx.fillStyle = '#0f1117';
         ctx.fillRect(startX, 0, bitmapSize.width - startX, bitmapSize.height);
       });
-    },
-  };
+    }
+};
 
   const paneViews = [{
     zOrder() { return 'top'; },
@@ -2478,8 +2475,8 @@ function createFutureMaskPrimitive(getTargetIdx) {
       chartInst = null;
       reqUpdate = null;
     },
-    paneViews() { return paneViews; },
-  };
+    paneViews() { return paneViews; }
+};
 }
 
 /** 日足ローソク足の上下に売買・利確・損切り・NGサインを描画する SeriesPrimitive */
@@ -2574,8 +2571,8 @@ function createSignLabelPrimitive(getSeries) {
         }
         ctx.restore();
       });
-    },
-  };
+    }
+};
 
   const paneViews = [{
     zOrder() { return 'top'; },
@@ -2596,8 +2593,8 @@ function createSignLabelPrimitive(getSeries) {
       chartInst = null;
       reqUpdate = null;
     },
-    paneViews() { return paneViews; },
-  };
+    paneViews() { return paneViews; }
+};
 }
 
 /* ======================================================
@@ -3074,8 +3071,8 @@ function initChart() {
       },
       mouseWheel: true,
       pinch: false, // #chart-wrap の統合ピンチズームで3チャート滑らかに制御
-    },
-  };
+    }
+};
 
   // --- 日足チャート ---
   chart = LightweightCharts.createChart(document.getElementById('chart-daily'), {
@@ -3140,8 +3137,8 @@ function initChart() {
   for (const d of MA_DEFS) {
     const opts = {
       color: d.color, lineWidth: 1, priceLineVisible: false, lastValueVisible: false,
-      crosshairMarkerVisible: false, visible: maVisible[d.p],
-    };
+      crosshairMarkerVisible: false, visible: maVisible[d.p]
+};
     maSeries[d.p] = chart.addLineSeries(opts);
     maSeriesW[d.p] = chartW.addLineSeries(opts);
     maSeriesM[d.p] = chartM.addLineSeries(opts);
@@ -3403,8 +3400,8 @@ function calcMA(candles, period) {
     const factor = avg < 10 ? 10000 : 10;
     out[i] = {
       time:  candles[i].time,
-      value: Math.round(avg * factor) / factor,
-    };
+      value: Math.round(avg * factor) / factor
+};
   }
   return out;
 }
@@ -3419,8 +3416,8 @@ function calcLastMA(candles, period) {
   const factor = avg < 10 ? 10000 : 10;
   return {
     time:  candles[n - 1].time,
-    value: Math.round(avg * factor) / factor,
-  };
+    value: Math.round(avg * factor) / factor
+};
 }
 
 /* ======================================================
@@ -3749,8 +3746,8 @@ function updateVisibleRange() {
 
     const timeOptions = {
       barSpacing: spacing,
-      rightOffset: 0,
-    };
+      rightOffset: 0
+};
     
     syncingBarSpacing = true;
     chart?.timeScale().applyOptions(timeOptions);
