@@ -366,8 +366,80 @@
     .tp-pending button:hover { border-color: var(--accent); color: var(--text); }
 
     /* 履歴モーダル */
-    .hist-modal-card { width: 780px; max-width: 96vw; }
-    .hist-table-wrap { max-height: 380px; overflow-y: auto; margin-top: 15px; border: 1px solid var(--border); border-radius: 6px; }
+    .hist-modal-card {
+      width: 860px; max-width: 96vw;
+      max-height: 92vh; max-height: 92dvh;
+      display: flex; flex-direction: column;
+      padding: 18px 20px;
+    }
+    .hist-header {
+      display: flex; justify-content: space-between; align-items: center;
+      margin-bottom: 12px; flex-shrink: 0; gap: 8px;
+    }
+    .hist-header .m-h { margin-bottom: 0; }
+    .hist-toggle-btn {
+      background: var(--hover); border: 1px solid var(--border); color: var(--text);
+      padding: 4px 10px; border-radius: 6px; font-size: 11px; cursor: pointer; font-family: inherit;
+    }
+    .hist-toggle-btn:hover { background: var(--active); border-color: var(--accent); }
+    .hist-body {
+      flex: 1; min-height: 0; overflow-y: auto; -webkit-overflow-scrolling: touch;
+      display: flex; flex-direction: column; gap: 10px; padding-right: 2px;
+    }
+    .hist-analytics { display: flex; flex-direction: column; gap: 10px; flex-shrink: 0; }
+    .hist-summary-grid {
+      display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 6px;
+    }
+    .hist-stat-card {
+      background: var(--hover); border: 1px solid var(--border); border-radius: 7px;
+      padding: 7px 9px; display: flex; flex-direction: column; gap: 2px; min-width: 0;
+    }
+    .hist-stat-lbl { font-size: 10px; color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .hist-stat-val { font-size: 13px; font-weight: 700; font-family: 'Roboto Mono', monospace; color: var(--bright); white-space: nowrap; }
+    .hist-stat-sub { font-size: 10px; color: var(--dim); font-family: 'Roboto Mono', monospace; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .hist-side-row {
+      display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px;
+    }
+    .hist-side-card {
+      background: rgba(255,255,255,0.02); border: 1px solid var(--border); border-radius: 6px;
+      padding: 6px 10px; display: flex; justify-content: space-between; align-items: center;
+      font-size: 11px; font-family: 'Roboto Mono', monospace; gap: 8px;
+    }
+    .hist-analytics-row {
+      display: grid; grid-template-columns: 1.1fr 1fr; gap: 8px;
+    }
+    .hist-box {
+      background: var(--hover); border: 1px solid var(--border); border-radius: 7px;
+      padding: 8px 10px; display: flex; flex-direction: column; gap: 6px; min-width: 0;
+    }
+    .hist-box-title {
+      font-size: 11px; font-weight: 600; color: var(--text);
+      display: flex; justify-content: space-between; align-items: center;
+    }
+    .hist-chart-wrap { position: relative; width: 100%; height: 120px; }
+    #hist-equity-canvas { width: 100%; height: 100%; display: block; }
+    .hist-sign-wrap { max-height: 140px; overflow-y: auto; -webkit-overflow-scrolling: touch; }
+    .hist-sign-table { width: 100%; border-collapse: collapse; font-size: 10.5px; font-family: 'Roboto Mono', monospace; }
+    .hist-sign-table th { color: var(--dim); font-weight: normal; text-align: right; padding: 3px 5px; border-bottom: 1px solid var(--border); position: sticky; top: 0; background: var(--hover); }
+    .hist-sign-table th:first-child { text-align: left; }
+    .hist-sign-table td { padding: 3px 5px; text-align: right; border-bottom: 1px solid rgba(255,255,255,0.04); white-space: nowrap; }
+    .hist-sign-table td:first-child { text-align: left; }
+    .hist-sign-badge {
+      display: inline-block; padding: 1px 5px; border-radius: 4px; font-size: 10px; font-weight: 600;
+      border: 1px solid currentColor; line-height: 1.3;
+    }
+    @media (max-width: 820px) {
+      .hist-summary-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+      .hist-analytics-row { grid-template-columns: 1fr; }
+    }
+    @media (max-width: 520px) {
+      .hist-modal-card { padding: 12px; width: 98vw; max-width: 98vw; }
+      .hist-summary-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .hist-side-row { grid-template-columns: 1fr; }
+      .hist-stat-val { font-size: 12px; }
+      #hist-modal .m-acts .m-btn { padding: 7px 10px; font-size: 11px; }
+    }
+    .hist-table-wrap { max-height: 260px; overflow: auto; -webkit-overflow-scrolling: touch; margin-top: 0; border: 1px solid var(--border); border-radius: 6px; flex-shrink: 0; }
     .hist-table { width: 100%; border-collapse: collapse; font-size: 11px; font-family: 'Roboto Mono', monospace; }
     .hist-table th { background: var(--hover); color: var(--dim); font-weight: normal; padding: 6px 8px; text-align: right; position: sticky; top: 0; z-index: 1; white-space: nowrap; }
     .hist-table th:first-child { text-align: left; }
@@ -1132,27 +1204,65 @@
 ==================================================== -->
 <div class="modal-bg" id="hist-modal">
   <div class="modal-card hist-modal-card">
-    <div class="m-h">🕒 取引履歴</div>
-    <div class="hist-table-wrap">
-      <table class="hist-table">
-        <thead>
-          <tr>
-            <th style="text-align:center;">No.</th>
-            <th style="text-align:left;">日時</th>
-            <th>操作</th>
-            <th>数量</th>
-            <th>建値</th>
-            <th>約定値</th>
-            <th>損益</th>
-            <th>損益率</th>
-            <th>保有</th>
-            <th style="text-align:left;">メモ (AI分析用)</th>
-          </tr>
-        </thead>
-        <tbody id="hist-tbody"></tbody>
-      </table>
+    <div class="hist-header">
+      <div class="m-h">🕒 取引履歴 &amp; 成績分析</div>
+      <button class="hist-toggle-btn" id="hist-analytics-toggle" onclick="toggleHistAnalytics()">📊 分析を隠す</button>
     </div>
-    <div class="m-acts" style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+    <div class="hist-body">
+      <div class="hist-analytics" id="hist-analytics">
+        <div class="hist-summary-grid" id="hist-summary-grid"></div>
+        <div class="hist-side-row" id="hist-side-row"></div>
+        <div class="hist-analytics-row">
+          <div class="hist-box">
+            <div class="hist-box-title">
+              <span>📈 累計損益推移 (エクイティカーブ)</span>
+              <span id="hist-eq-range" style="font-size:10px; color:var(--dim); font-family:'Roboto Mono',monospace;"></span>
+            </div>
+            <div class="hist-chart-wrap">
+              <canvas id="hist-equity-canvas"></canvas>
+            </div>
+          </div>
+          <div class="hist-box">
+            <div class="hist-box-title">
+              <span>🏷️ エントリー時サイン別勝率</span>
+              <span style="font-size:10px; color:var(--dim);">件数順</span>
+            </div>
+            <div class="hist-sign-wrap">
+              <table class="hist-sign-table">
+                <thead>
+                  <tr>
+                    <th>サイン</th>
+                    <th>勝敗(勝率)</th>
+                    <th>合計損益</th>
+                  </tr>
+                </thead>
+                <tbody id="hist-sign-tbody"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="hist-table-wrap">
+        <table class="hist-table">
+          <thead>
+            <tr>
+              <th style="text-align:center;">No.</th>
+              <th style="text-align:left;">日時</th>
+              <th>操作</th>
+              <th>数量</th>
+              <th>建値</th>
+              <th>約定値</th>
+              <th>損益</th>
+              <th>損益率</th>
+              <th>保有</th>
+              <th style="text-align:left;">メモ (AI分析用)</th>
+            </tr>
+          </thead>
+          <tbody id="hist-tbody"></tbody>
+        </table>
+      </div>
+    </div>
+    <div class="m-acts" style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-top:12px; flex-shrink:0;">
       <div style="display:flex; gap:8px; flex-wrap:wrap;">
         <button class="m-btn teal" onclick="copyHistoryAI()">🤖 AI分析用にコピー</button>
         <button class="m-btn" style="background:#262b3d; color:var(--text); border:1px solid var(--border);" onclick="copyHistory()">TSVコピー</button>
@@ -4600,6 +4710,7 @@ function settleExpiredLots(idx) {
 }
 
 let currentActionSignNote = null;
+let currentActionSigns = null;
 
 /** 注文を指定バー・指定価格で約定させる */
 function executeAction(action, idx, price) {
@@ -4610,6 +4721,7 @@ function executeAction(action, idx, price) {
   signLabelCache.delete(idx);
   const preSigns = evalBarSigns(idx);
   currentActionSignNote = preSigns.length ? preSigns.map(s => s.alert).join(' / ') : '';
+  currentActionSigns = preSigns.map(s => s.label);
 
   try {
     if (action.kind === 'settle') {
@@ -4625,7 +4737,7 @@ function executeAction(action, idx, price) {
     const lots = side === 'buy' ? tLotsBuy : tLotsSell;
     if (action.delta > 0) {
       const expireDate = addMonthsStr(toDateStr(c.time), CREDIT_TERM_MONTHS);
-      for (let i = 0; i < action.delta; i++) lots.push({ price, time: c.time, unit, expireDate });
+      for (let i = 0; i < action.delta; i++) lots.push({ price, time: c.time, unit, expireDate, entrySigns: currentActionSigns });
       addHistory(c.time, side === 'buy' ? '買追加' : '売追加', action.delta * unit, price, 0, null, null, idx);
       const actionType = side === 'buy' ? 'buy_entry' : 'sell_entry';
       setCandleColor(idx, actionType);
@@ -4641,6 +4753,7 @@ function executeAction(action, idx, price) {
     }
   } finally {
     currentActionSignNote = null;
+    currentActionSigns = null;
   }
 }
 
@@ -4850,11 +4963,28 @@ function addHistory(time, type, qty, price, pnl, entry, closedLots = null, candl
   const stockInfo = STOCK_INFO[currentCode] || { name: currentCode };
 
   let autoNote = '';
+  let barSigns = [];
   if (currentActionSignNote != null) {
     autoNote = currentActionSignNote;
+    barSigns = Array.isArray(currentActionSigns) ? currentActionSigns.slice() : [];
   } else if (candleIdx != null) {
     const signs = evalBarSigns(candleIdx);
-    if (signs.length) autoNote = signs.map(s => s.alert).join(' / ');
+    if (signs.length) {
+      autoNote = signs.map(s => s.alert).join(' / ');
+      barSigns = signs.map(s => s.label);
+    }
+  }
+
+  // 決済時は決済された建玉（closedLots）のエントリー時サインを集約
+  let entrySigns = null;
+  if (closedLots && closedLots.length) {
+    const sSet = new Set();
+    for (const l of closedLots) {
+      if (Array.isArray(l.entrySigns)) {
+        for (const lbl of l.entrySigns) sSet.add(lbl);
+      }
+    }
+    if (sSet.size) entrySigns = Array.from(sSet);
   }
 
   tHistory.unshift({
@@ -4869,6 +4999,7 @@ function addHistory(time, type, qty, price, pnl, entry, closedLots = null, candl
     pnlRate: pnlRate != null ? Math.round(pnlRate * 100) / 100 : null,
     entry: entry == null ? null : entry,
     entryTimes,
+    entrySigns: entry == null ? barSigns : entrySigns,
     holdingBars,
     holdingDays,
     candle: c ? { open: c.open, high: c.high, low: c.low, close: c.close, volume: c.volume } : null,
@@ -4917,6 +5048,302 @@ function updateHistoryNote(index, val) {
   }
 }
 
+let histAnalyticsOpen = true;
+let lastHistEqPoints = [0];
+
+function toggleHistAnalytics() {
+  histAnalyticsOpen = !histAnalyticsOpen;
+  const el = document.getElementById('hist-analytics');
+  const btn = document.getElementById('hist-analytics-toggle');
+  if (el) el.style.display = histAnalyticsOpen ? '' : 'none';
+  if (btn) btn.textContent = histAnalyticsOpen ? '📊 分析を隠す' : '📊 分析を表示';
+  if (histAnalyticsOpen) {
+    requestAnimationFrame(() => drawHistEquityChart(lastHistEqPoints));
+  }
+}
+
+/** 決済レコードに紐づくエントリー時のサインラベル一覧を取得（過去履歴フォールバック対応） */
+function getEntrySignsForClosedTrade(h, entryRecords) {
+  if (Array.isArray(h.entrySigns) && h.entrySigns.length) return h.entrySigns;
+  const isBuy = (h.type || '').startsWith('買');
+  const targetType = isBuy ? '買追加' : '売追加';
+  const times = Array.isArray(h.entryTimes) ? h.entryTimes.map(toDateStr) : [];
+  if (!times.length) return [];
+  const found = new Set();
+  for (const er of entryRecords) {
+    if (er.type !== targetType) continue;
+    if (!times.includes(toDateStr(er.time))) continue;
+    if (Array.isArray(er.entrySigns) && er.entrySigns.length) {
+      for (const lbl of er.entrySigns) found.add(lbl);
+    } else if (er.note) {
+      for (const g of SIGN_GROUPS) {
+        for (const it of g.items) {
+          if (er.note.includes(it.desc)) found.add(it.label);
+        }
+      }
+    }
+  }
+  return Array.from(found);
+}
+
+/** 累計損益推移（エクイティカーブ）をCanvasに描画 */
+function drawHistEquityChart(points) {
+  const canvas = document.getElementById('hist-equity-canvas');
+  if (!canvas) return;
+  const wrap = canvas.parentElement;
+  const w = wrap ? wrap.clientWidth : 340;
+  const h = wrap ? wrap.clientHeight : 120;
+  if (w <= 0 || h <= 0) return;
+
+  const dpr = window.devicePixelRatio || 1;
+  canvas.width = Math.round(w * dpr);
+  canvas.height = Math.round(h * dpr);
+  const ctx = canvas.getContext('2d');
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, w, h);
+
+  if (!points || points.length <= 1) {
+    ctx.fillStyle = '#787b86';
+    ctx.font = '11px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('決済データがありません', w / 2, h / 2);
+    return;
+  }
+
+  const padL = 6, padR = 6, padT = 14, padB = 14;
+  const cw = w - padL - padR;
+  const ch = h - padT - padB;
+  const minV = Math.min(0, ...points);
+  const maxV = Math.max(0, ...points);
+  const span = (maxV - minV) || 1;
+  const toX = i => padL + (i / (points.length - 1)) * cw;
+  const toY = v => padT + (1 - (v - minV) / span) * ch;
+
+  // 0円基準線
+  const y0 = toY(0);
+  ctx.save();
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.22)';
+  ctx.setLineDash([3, 3]);
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.moveTo(padL, y0);
+  ctx.lineTo(w - padR, y0);
+  ctx.stroke();
+  ctx.restore();
+
+  const lastV = points[points.length - 1];
+  const lineColor = lastV >= 0 ? '#f23645' : '#26a69a';
+  const fillColor = lastV >= 0 ? 'rgba(242, 54, 69, 0.16)' : 'rgba(38, 166, 154, 0.16)';
+
+  // 塗りつぶし
+  ctx.beginPath();
+  ctx.moveTo(toX(0), y0);
+  for (let i = 0; i < points.length; i++) ctx.lineTo(toX(i), toY(points[i]));
+  ctx.lineTo(toX(points.length - 1), y0);
+  ctx.closePath();
+  ctx.fillStyle = fillColor;
+  ctx.fill();
+
+  // 折れ線
+  ctx.beginPath();
+  for (let i = 0; i < points.length; i++) {
+    const x = toX(i), y = toY(points[i]);
+    if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+  }
+  ctx.strokeStyle = lineColor;
+  ctx.lineWidth = 1.8;
+  ctx.stroke();
+
+  // 終点ドット
+  const lx = toX(points.length - 1), ly = toY(lastV);
+  ctx.beginPath();
+  ctx.arc(lx, ly, 3, 0, Math.PI * 2);
+  ctx.fillStyle = lineColor;
+  ctx.fill();
+
+  // 最大・最小ラベル
+  ctx.font = '9px "Roboto Mono", monospace';
+  ctx.fillStyle = '#9ea3b0';
+  ctx.textBaseline = 'top';
+  ctx.textAlign = 'left';
+  ctx.fillText(`最高 ${(maxV >= 0 ? '+' : '') + Math.round(maxV).toLocaleString()}円`, padL, 2);
+  ctx.textBaseline = 'bottom';
+  ctx.fillText(`最低 ${(minV >= 0 ? '+' : '') + Math.round(minV).toLocaleString()}円`, padL, h - 1);
+  ctx.textAlign = 'right';
+  ctx.fillStyle = lineColor;
+  ctx.fillText(`計 ${(lastV >= 0 ? '+' : '') + Math.round(lastV).toLocaleString()}円`, w - padR, h - 1);
+}
+
+/** 取引履歴から成績統計（サマリー・買い売り別・サイン別・エクイティ）を算出 */
+function computeHistStats() {
+  const chronoAll = tHistory.slice().reverse();
+  const entryRecords = chronoAll.filter(h => h.entry == null);
+  const closed = chronoAll.filter(h => h.entry != null);
+
+  let totalPnl = 0, grossWin = 0, grossLoss = 0;
+  let wins = 0, losses = 0, draws = 0;
+  let peak = 0, maxDD = 0, cumPnl = 0;
+  const eqPoints = [0];
+
+  const sideStats = {
+    buy:  { count: 0, wins: 0, losses: 0, pnl: 0 },
+    sell: { count: 0, wins: 0, losses: 0, pnl: 0 },
+  };
+  const signMap = new Map();
+  const addSignStat = (lbl, pnl) => {
+    let st = signMap.get(lbl);
+    if (!st) {
+      st = { label: lbl, count: 0, wins: 0, losses: 0, pnl: 0 };
+      signMap.set(lbl, st);
+    }
+    st.count++;
+    if (pnl > 0) st.wins++;
+    else if (pnl < 0) st.losses++;
+    st.pnl += pnl;
+  };
+
+  for (const h of closed) {
+    const p = h.pnl || 0;
+    totalPnl += p;
+    cumPnl += p;
+    eqPoints.push(cumPnl);
+    if (cumPnl > peak) peak = cumPnl;
+    const dd = peak - cumPnl;
+    if (dd > maxDD) maxDD = dd;
+
+    if (p > 0) { wins++; grossWin += p; }
+    else if (p < 0) { losses++; grossLoss += Math.abs(p); }
+    else { draws++; }
+
+    const sKey = (h.type || '').startsWith('売') ? 'sell' : 'buy';
+    sideStats[sKey].count++;
+    if (p > 0) sideStats[sKey].wins++;
+    else if (p < 0) sideStats[sKey].losses++;
+    sideStats[sKey].pnl += p;
+
+    const eSigns = getEntrySignsForClosedTrade(h, entryRecords);
+    if (eSigns.length) {
+      for (const lbl of eSigns) addSignStat(lbl, p);
+    } else {
+      addSignStat('サインなし', p);
+    }
+  }
+
+  const totalCount = closed.length;
+  const winRate = totalCount > 0 ? (wins / totalCount * 100) : null;
+  const pf = grossLoss > 0 ? (grossWin / grossLoss).toFixed(2) : (grossWin > 0 ? '∞' : '-');
+  const avgWin = wins > 0 ? Math.round(grossWin / wins) : null;
+  const avgLoss = losses > 0 ? Math.round(grossLoss / losses) : null;
+  const rr = (avgWin != null && avgLoss != null && avgLoss > 0) ? (avgWin / avgLoss).toFixed(2) : '-';
+  const bars = closed.map(x => x.holdingBars).filter(x => x != null);
+  const avgBars = bars.length ? (bars.reduce((a, b) => a + b, 0) / bars.length).toFixed(1) : null;
+  const signRows = Array.from(signMap.values()).sort((a, b) => {
+    if (b.count !== a.count) return b.count - a.count;
+    return (b.wins / b.count) - (a.wins / a.count);
+  });
+
+  return {
+    chronoAll, entryRecords, closed, totalCount, totalPnl, grossWin, grossLoss,
+    wins, losses, draws, winRate, pf, avgWin, avgLoss, rr, maxDD, avgBars,
+    eqPoints, sideStats, signRows,
+  };
+}
+
+/** 履歴モーダルの成績サマリー・サイン別勝率・損益推移を描画 */
+function renderHistAnalytics() {
+  const summaryEl = document.getElementById('hist-summary-grid');
+  const sideEl = document.getElementById('hist-side-row');
+  const signTbody = document.getElementById('hist-sign-tbody');
+  const rangeEl = document.getElementById('hist-eq-range');
+  if (!summaryEl || !sideEl || !signTbody) return;
+
+  const st = computeHistStats();
+  const { totalCount, totalPnl, grossWin, grossLoss, wins, losses, draws, winRate, pf, avgWin, avgLoss, rr, maxDD, avgBars, eqPoints, sideStats, signRows } = st;
+  const fmtYen = v => (v > 0 ? '+' : '') + Math.round(v).toLocaleString() + '円';
+  const pnlCls = v => v > 0 ? 'up-color' : (v < 0 ? 'down-color' : '');
+
+  summaryEl.innerHTML = `
+    <div class="hist-stat-card">
+      <div class="hist-stat-lbl">確定損益</div>
+      <div class="hist-stat-val ${pnlCls(totalPnl)}">${totalCount ? fmtYen(totalPnl) : '-'}</div>
+      <div class="hist-stat-sub">決済 ${totalCount}回</div>
+    </div>
+    <div class="hist-stat-card">
+      <div class="hist-stat-lbl">勝率</div>
+      <div class="hist-stat-val">${winRate != null ? winRate.toFixed(1) + '%' : '-'}</div>
+      <div class="hist-stat-sub">${wins}勝 ${losses}敗${draws ? ` ${draws}分` : ''}</div>
+    </div>
+    <div class="hist-stat-card">
+      <div class="hist-stat-lbl">PF (総利/総損)</div>
+      <div class="hist-stat-val">${pf}</div>
+      <div class="hist-stat-sub">利 ${grossWin.toLocaleString()}</div>
+    </div>
+    <div class="hist-stat-card">
+      <div class="hist-stat-lbl">RR比 (平均利/損)</div>
+      <div class="hist-stat-val">${rr}</div>
+      <div class="hist-stat-sub">平均 ${avgWin != null ? '+' + avgWin.toLocaleString() : '-'} / ${avgLoss != null ? '-' + avgLoss.toLocaleString() : '-'}</div>
+    </div>
+    <div class="hist-stat-card">
+      <div class="hist-stat-lbl">最大DD</div>
+      <div class="hist-stat-val ${maxDD > 0 ? 'down-color' : ''}">${totalCount ? (maxDD > 0 ? '-' + Math.round(maxDD).toLocaleString() + '円' : '0円') : '-'}</div>
+      <div class="hist-stat-sub">ピーク比下落</div>
+    </div>
+    <div class="hist-stat-card">
+      <div class="hist-stat-lbl">平均保有</div>
+      <div class="hist-stat-val">${avgBars != null ? avgBars + '本' : '-'}</div>
+      <div class="hist-stat-sub">総損 -${grossLoss.toLocaleString()}</div>
+    </div>
+  `;
+
+  const renderSide = (label, cls, s) => {
+    const wr = s.count > 0 ? (s.wins / s.count * 100).toFixed(1) + '%' : '-';
+    return `
+      <div class="hist-side-card">
+        <span class="${cls}" style="font-weight:700;">${label} (${s.count}回)</span>
+        <span>勝率 ${wr} (${s.wins}勝${s.losses}敗)</span>
+        <span class="${pnlCls(s.pnl)}" style="font-weight:700;">${s.count ? fmtYen(s.pnl) : '-'}</span>
+      </div>
+    `;
+  };
+  sideEl.innerHTML = renderSide('買い決済', 'up-color', sideStats.buy) + renderSide('売り決済', 'down-color', sideStats.sell);
+
+  // サイン色マップ
+  const signColorMap = {};
+  for (const g of SIGN_GROUPS) {
+    for (const it of g.items) signColorMap[it.label] = it.color;
+  }
+
+  if (!signRows.length) {
+    signTbody.innerHTML = '<tr><td colspan="3" style="text-align:center; color:var(--dim); padding:14px;">決済データがありません</td></tr>';
+  } else {
+    signTbody.innerHTML = signRows.map(s => {
+      const wr = (s.wins / s.count * 100).toFixed(0);
+      const col = signColorMap[s.label] || '#90a4ae';
+      return `
+        <tr>
+          <td><span class="hist-sign-badge" style="color:${col}; border-color:${col}66;">${escapeHtml(s.label)}</span></td>
+          <td>${s.wins}勝${s.losses}敗 (${wr}%)</td>
+          <td class="${pnlCls(s.pnl)}">${fmtYen(s.pnl)}</td>
+        </tr>
+      `;
+    }).join('');
+  }
+
+  if (rangeEl) rangeEl.textContent = totalCount ? `${totalCount}決済` : '';
+  lastHistEqPoints = eqPoints;
+  if (histAnalyticsOpen) {
+    requestAnimationFrame(() => drawHistEquityChart(eqPoints));
+  }
+}
+
+window.addEventListener('resize', () => {
+  const modal = document.getElementById('hist-modal');
+  if (modal && modal.classList.contains('open') && histAnalyticsOpen) {
+    drawHistEquityChart(lastHistEqPoints);
+  }
+});
+
 function showHistory() {
   const tbody = document.getElementById('hist-tbody');
   tbody.innerHTML = '';
@@ -4948,6 +5375,7 @@ function showHistory() {
     tbody.appendChild(tr);
   });
   document.getElementById('hist-modal').classList.add('open');
+  renderHistAnalytics();
 }
 
 /** 指定インデックスが画面内に収まるようにチャートをスクロール（前後の期間も表示） */
@@ -5070,40 +5498,59 @@ function downloadHistoryAI() {
 function buildHistoryAI() {
   const stockInfo = STOCK_INFO[currentCode] || { name: currentCode };
   const stockName = stockInfo.name || currentCode;
+  const st = computeHistStats();
+  const {
+    chronoAll, entryRecords, totalCount, totalPnl, grossWin, grossLoss,
+    wins, losses, draws, winRate, pf, avgWin, avgLoss, rr, maxDD, avgBars,
+    sideStats, signRows,
+  } = st;
 
-  // 集計データ
-  const closeTrades = tHistory.filter(h => h.entry != null);
-  const winTrades = closeTrades.filter(h => h.pnl > 0);
-  const loseTrades = closeTrades.filter(h => h.pnl < 0);
-  const winRate = closeTrades.length > 0 ? ((winTrades.length / closeTrades.length) * 100).toFixed(1) : '0.0';
+  const execLabel = tExecMode === 'close' ? '当日終値' : '翌日寄付';
+  const orderLabel = CLOSE_ORDER_LABEL[tCloseOrder] || tCloseOrder;
+  const fmtYen = v => (v > 0 ? '+' : '') + Math.round(v).toLocaleString() + '円';
+  const fmtSide = (label, s) => {
+    const wr = s.count > 0 ? (s.wins / s.count * 100).toFixed(1) + '%' : '-';
+    return `${label}: ${s.count}回 (${s.wins}勝${s.losses}敗 / 勝率 ${wr} / 損益 ${s.count ? fmtYen(s.pnl) : '-'})`;
+  };
 
   let text = `### トレード履歴分析依頼（相場流シミュレーション検証）\n\n`;
-  text += `以下のトレードシミュレーション履歴を、**相場流（うねり取り・ショットガン・ショートトレード）の技術体系**に基づき客観的・実践的に分析してください。\n\n`;
+  text += `以下のトレードシミュレーション履歴と集計データを、**相場流（うねり取り・ショットガン・ショートトレード）の技術体系**に基づき、客観的・辛口・実践的に分析してください。\n\n`;
 
-  text += `#### 分析・出力の要望\n`;
-  text += `1. **定量分析と勝敗パターン**\n`;
-  text += `   - 勝敗別の平均利益率・平均損失率・プロフィットファクター・リスクリワード比（RR比）\n`;
-  text += `   - 勝ちトレードと負けトレードにおける「移動平均線乖離率（SMA5/20/50/100）」や「日柄・保有期間」の数値的差異\n`;
-  text += `2. **相場環境・局面判断の妥当性**\n`;
-  text += `   - 移動平均線の並び（PPP / 逆PPP / 密集期・交錯期）に対するエントリー方向の整合性\n`;
-  text += `   - 「買い玉に対する売りヘッジ」と「単発の空売り」それぞれの機能度の検証\n`;
-  text += `   - 下半身・逆下半身・ローソク足の陰陽確認、節目（キリ番・主要移動平均線）での対応の妥当性\n`;
-  text += `3. **ルール化・改善提案（アクションプラン）**\n`;
-  text += `   - 致命傷や無駄な損失（高値掴み・突っ込み売り・塩漬け・往復ビンタなど）を機械的に排除する「エントリー除外フィルター（乖離率や移動平均線の向き）」\n`;
-  text += `   - 損切り・利確を迷わず実行するための「具体的なIF-THENルール（◯◯になったら一括決済）」\n`;
-  text += `   - 建玉配分（ロット操作・分割売買）の最適化ルール\n\n`;
+  text += `#### 分析ルール（厳守）\n`;
+  text += `- **一般論は禁止**（「損切りを徹底しましょう」等の抽象論は書かない）。必ず明細の **\`[No.○]\` を具体的に引用** して良い点・悪い点を指摘すること。\n`;
+  text += `- **「建玉操作（分割・ヘッジ・枚数配分）」** と **「エントリー／手仕舞いのタイミング」** を切り分けて評価すること。\n\n`;
 
-  text += `#### トレード基本情報\n`;
+  text += `#### 分析・出力してほしい項目\n`;
+  text += `1. **勝敗要因・数値ギャップの検証**\n`;
+  text += `   - 買い決済と売り決済の勝率・損益差が出た原因、および勝ちトレードと負けトレードにおける「SMA乖離率」「MA並び（PPP/逆PPP/交錯）」「保有期間」の違い\n`;
+  text += `   - 上記「サイン別勝率」から見える **得意な型** と **手を出すべきでない型（NG無視など）**\n`;
+  text += `2. **ワースト3取引の敗因深掘り**\n`;
+  text += `   - 損失額（またはルール違反度）が大きい取引を3つ \`[No.○]\` で挙げ、エントリー時点で見落とされていた危険サインと具体的な回避策を指摘\n`;
+  text += `   - 「買い玉に対する売りヘッジ」が機能した場面・傷口を広げた場面の検証\n`;
+  text += `3. **次回練習の宿題（アクションプラン）**\n`;
+  text += `   - 次の練習で最優先で守る **「禁止ルール 2つ」**（例：◯◯のときは絶対に入らない）\n`;
+  text += `   - 今後も積極的に狙う **「継続すべき得意パターン 1つ」**\n`;
+  text += `   - 損切り・利確を迷わず実行するための具体的な **IF-THENルール**\n\n`;
+
+  text += `#### トレード基本情報（アプリ集計済み）\n`;
   text += `* 対象銘柄: ${currentCode} (${stockName})\n`;
-  text += `* 決済トレード数: ${closeTrades.length}回 (勝: ${winTrades.length}回 / 負: ${loseTrades.length}回 / 勝率: ${winRate}%)\n`;
-  text += `* 総実現損益: ${tRealizedPnL > 0 ? '+' : ''}${tRealizedPnL.toLocaleString()}円\n\n`;
+  text += `* 取引ルール設定: 約定=${execLabel} / 返済順=${orderLabel} / 1単元=${getTradeUnit()}株\n`;
+  text += `* 決済トレード数: ${totalCount}回 (${wins}勝 ${losses}敗${draws ? ` ${draws}分` : ''} / 勝率: ${winRate != null ? winRate.toFixed(1) + '%' : '-'})\n`;
+  text += `* 確定損益合計: ${fmtYen(totalPnl)} (総利益: +${grossWin.toLocaleString()}円 / 総損失: -${grossLoss.toLocaleString()}円)\n`;
+  text += `* PF: ${pf} / RR比: ${rr} (平均利益: ${avgWin != null ? '+' + avgWin.toLocaleString() + '円' : '-'} / 平均損失: ${avgLoss != null ? '-' + avgLoss.toLocaleString() + '円' : '-'})\n`;
+  text += `* 最大ドローダウン: ${totalCount ? (maxDD > 0 ? '-' + Math.round(maxDD).toLocaleString() + '円' : '0円') : '-'} / 平均保有期間: ${avgBars != null ? avgBars + '営業日' : '-'}\n`;
+  text += `* 売買別: ${fmtSide('買い決済', sideStats.buy)} | ${fmtSide('売り決済', sideStats.sell)}\n`;
 
-  text += `#### 取引履歴明細 (時系列)\n`;
+  if (signRows.length) {
+    text += `* エントリー時サイン別成績:\n`;
+    for (const s of signRows) {
+      const wr = (s.wins / s.count * 100).toFixed(0);
+      text += `  - ${s.label}: ${s.count}回 (${s.wins}勝${s.losses}敗 / 勝率${wr}% / ${fmtYen(s.pnl)})\n`;
+    }
+  }
+  text += `\n#### 取引履歴明細 (時系列)\n`;
 
-  // 時系列順（古い順）にしてAIがトレードの流れを追いやすくする
-  const chronological = [...tHistory].reverse();
-
-  chronological.forEach((h, i) => {
+  chronoAll.forEach((h, i) => {
     const num = i + 1;
     const isClose = h.entry != null;
     text += `\n##### [No.${num}] ${toYYMMDD(h.time)} ${h.type}\n`;
@@ -5115,12 +5562,22 @@ function buildHistoryAI() {
       if (h.holdingBars != null) {
         text += `- 保有期間: ${h.holdingBars}営業日${h.holdingDays != null ? ` (${h.holdingDays}日間)` : ''}\n`;
       }
+      const eSigns = getEntrySignsForClosedTrade(h, entryRecords);
+      if (eSigns.length) {
+        text += `- 建玉時サイン: ${eSigns.join(', ')}\n`;
+      }
     } else {
       text += `\n`;
+      if (Array.isArray(h.entrySigns) && h.entrySigns.length) {
+        text += `- 点灯サイン: ${h.entrySigns.join(', ')}\n`;
+      }
     }
 
     if (h.candle) {
-      text += `- 約定日相場 (四本値・出来高): 始値:${h.candle.open} / 高値:${h.candle.high} / 安値:${h.candle.low} / 終値:${h.candle.close} / 出来高:${(h.candle.volume || 0).toLocaleString()}\n`;
+      const c = h.candle;
+      const bodyPct = c.open > 0 ? (((c.close - c.open) / c.open) * 100).toFixed(2) : '0.00';
+      const barType = c.close > c.open ? '陽線' : (c.close < c.open ? '陰線' : '同時線');
+      text += `- 約定日相場: ${barType} (${bodyPct > 0 ? '+' : ''}${bodyPct}%) / 始:${c.open} 高:${c.high} 安:${c.low} 終:${c.close} / 出来高:${(c.volume || 0).toLocaleString()}\n`;
     }
 
     if (h.mas && Object.keys(h.mas).length) {
@@ -5132,8 +5589,15 @@ function buildHistoryAI() {
           maParts.push(`SMA${p}:${v}${diff != null ? `(乖離:${diff > 0 ? '+' : ''}${diff}%)` : ''}`);
         }
       }
+      const { ma5, ma20, ma50, ma100 } = h.mas;
+      let orderState = '';
+      if (ma5 != null && ma20 != null && ma50 != null && ma100 != null) {
+        if (ma5 > ma20 && ma20 > ma50 && ma50 > ma100) orderState = ' [PPP]';
+        else if (ma5 < ma20 && ma20 < ma50 && ma50 < ma100) orderState = ' [逆PPP]';
+        else orderState = ' [交錯]';
+      }
       if (maParts.length) {
-        text += `- 移動平均線: ${maParts.join(', ')}\n`;
+        text += `- 移動平均線${orderState}: ${maParts.join(', ')}\n`;
       }
     }
 
@@ -5142,15 +5606,38 @@ function buildHistoryAI() {
   return text;
 }
 
+/** クリップボードコピー（スマホブラウザ向けフォールバック付き） */
+function copyTextSafe(text, okMsg) {
+  const fallbackCopy = () => {
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    ta.setAttribute('readonly', '');
+    ta.style.position = 'fixed';
+    ta.style.top = '-9999px';
+    ta.style.left = '-9999px';
+    document.body.appendChild(ta);
+    ta.select();
+    ta.setSelectionRange(0, text.length);
+    let ok = false;
+    try { ok = document.execCommand('copy'); } catch (_) {}
+    document.body.removeChild(ta);
+    if (ok) alert(okMsg);
+    else alert('コピーに失敗しました。txt出力をお試しください。');
+  };
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(text).then(() => alert(okMsg)).catch(fallbackCopy);
+  } else {
+    fallbackCopy();
+  }
+}
+
 /** AI分析用にプロンプト・詳細情報付きでコピー */
 function copyHistoryAI() {
   if (!tHistory.length) { alert('履歴がありません'); return; }
-  navigator.clipboard.writeText(buildHistoryAI()).then(() => {
-    alert('AI分析用のトレード履歴をクリップボードにコピーしました！\nAI（Gemini等）にそのまま貼り付けて分析してください。');
-  }).catch(err => {
-    console.error('Copy failed', err);
-    alert('コピーに失敗しました');
-  });
+  copyTextSafe(
+    buildHistoryAI(),
+    'AI分析用のトレード履歴をクリップボードにコピーしました！\nAI（Gemini等）にそのまま貼り付けて分析してください。'
+  );
 }
 
 /* ======================================================
