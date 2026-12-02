@@ -4651,7 +4651,7 @@ function upsertTradeLabel(map, key, text, color, closeStats) {
   map.set(key, { text, color, hasClose, closePnl, closeCost, closeText, closeColor });
 }
 
-/** 売買後の建玉数（売-買）と最後の売買色、決済損益を日足・週足・月足ラベルに記録 */
+/** 売買後の建玉数（売-買）と最後の売買色、決済損益（日足のみ）を日足・週足・月足ラベルに記録 */
 function recordTradeLabel(idx, actionType, closeStats = null) {
   if (idx < 0 || idx >= allCandles.length) return;
   const color = TRADE_ACTION_COLORS[actionType];
@@ -4659,8 +4659,8 @@ function recordTradeLabel(idx, actionType, closeStats = null) {
   const s = toDateStr(allCandles[idx].time);
   const text = `${tLotsSell.length}-${tLotsBuy.length}`;
   upsertTradeLabel(tradeLabelsDaily, s, text, color, closeStats);
-  upsertTradeLabel(tradeLabelsWeekly, getMonday(s), text, color, closeStats);
-  upsertTradeLabel(tradeLabelsMonthly, s.slice(0, 7) + '-01', text, color, closeStats);
+  upsertTradeLabel(tradeLabelsWeekly, getMonday(s), text, color, null);
+  upsertTradeLabel(tradeLabelsMonthly, s.slice(0, 7) + '-01', text, color, null);
   refreshTradeLabels();
 }
 
