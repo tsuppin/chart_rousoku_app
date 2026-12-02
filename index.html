@@ -2615,71 +2615,74 @@ function createSignLabelPrimitive(getSeries) {
         const fontPx = Math.max(9, Math.round(10 * verticalPixelRatio));
         const lineStep = Math.round(13 * verticalPixelRatio);
         ctx.save();
-        ctx.font = `700 ${fontPx}px 'Noto Sans JP', 'Roboto Mono', sans-serif`;
-        ctx.textAlign = 'center';
-        ctx.lineJoin = 'round';
-        ctx.lineWidth = Math.max(2, Math.round(3 * horizontalPixelRatio));
-        ctx.strokeStyle = 'rgba(15, 17, 23, 0.92)';
+        try {
+          ctx.font = `700 ${fontPx}px 'Noto Sans JP', 'Roboto Mono', sans-serif`;
+          ctx.textAlign = 'center';
+          ctx.lineJoin = 'round';
+          ctx.lineWidth = Math.max(2, Math.round(3 * horizontalPixelRatio));
+          ctx.strokeStyle = 'rgba(15, 17, 23, 0.92)';
 
-        let lastAboveRight = -Infinity;
-        let lastBelowRight = -Infinity;
-        const gapPx = Math.round(4 * horizontalPixelRatio);
+          let lastAboveRight = -Infinity;
+          let lastBelowRight = -Infinity;
+          const gapPx = Math.round(4 * horizontalPixelRatio);
 
-        for (let i = from; i <= to; i++) {
-          const d = series.dataByIndex(i, 0);
-          if (!d || d.high == null || d.low == null) continue;
-          const signs = evalBarSigns(i);
-          if (!signs.length) continue;
+          for (let i = from; i <= to; i++) {
+            const d = series.dataByIndex(i, 0);
+            if (!d || d.high == null || d.low == null) continue;
+            const signs = evalBarSigns(i);
+            if (!signs.length) continue;
 
-          const x = ts.logicalToCoordinate(i);
-          const yHigh = series.priceToCoordinate(d.high);
-          const yLow = series.priceToCoordinate(d.low);
-          if (x === null || yHigh === null || yLow === null) continue;
-          if (x < -40 || x > paneW + 40) continue;
+            const x = ts.logicalToCoordinate(i);
+            const yHigh = series.priceToCoordinate(d.high);
+            const yLow = series.priceToCoordinate(d.low);
+            if (x === null || yHigh === null || yLow === null) continue;
+            if (x < -40 || x > paneW + 40) continue;
 
-          const drawX = Math.round(x * horizontalPixelRatio);
-          const hasTradeLabel = tradeLabelsDaily.has(toDateStr(d.time));
-          const aboveOffset = hasTradeLabel ? 19 : 5;
-          const isCur = (i === cursor);
+            const drawX = Math.round(x * horizontalPixelRatio);
+            const hasTradeLabel = tradeLabelsDaily.has(toDateStr(d.time));
+            const aboveOffset = hasTradeLabel ? 19 : 5;
+            const isCur = (i === cursor);
 
-          const aboveList = signs.filter(s => s.pos === 'above');
-          const belowList = signs.filter(s => s.pos === 'below');
+            const aboveList = signs.filter(s => s.pos === 'above');
+            const belowList = signs.filter(s => s.pos === 'below');
 
-          if (aboveList.length) {
-            const maxW = Math.max(...aboveList.map(s => ctx.measureText(s.label).width));
-            const leftEdge = drawX - maxW / 2;
-            if (isCur || leftEdge >= lastAboveRight + gapPx) {
-              ctx.textBaseline = 'bottom';
-              const baseY = Math.round(Math.max(14, yHigh - aboveOffset) * verticalPixelRatio);
-              for (let k = 0; k < aboveList.length; k++) {
-                const s = aboveList[k];
-                const dy = Math.max(Math.round(12 * verticalPixelRatio), baseY - k * lineStep);
-                ctx.strokeText(s.label, drawX, dy);
-                ctx.fillStyle = s.color;
-                ctx.fillText(s.label, drawX, dy);
+            if (aboveList.length) {
+              const maxW = Math.max(...aboveList.map(s => ctx.measureText(s.label).width));
+              const leftEdge = drawX - maxW / 2;
+              if (isCur || leftEdge >= lastAboveRight + gapPx) {
+                ctx.textBaseline = 'bottom';
+                const baseY = Math.round(Math.max(14, yHigh - aboveOffset) * verticalPixelRatio);
+                for (let k = 0; k < aboveList.length; k++) {
+                  const s = aboveList[k];
+                  const dy = Math.max(Math.round(12 * verticalPixelRatio), baseY - k * lineStep);
+                  ctx.strokeText(s.label, drawX, dy);
+                  ctx.fillStyle = s.color;
+                  ctx.fillText(s.label, drawX, dy);
+                }
+                lastAboveRight = drawX + maxW / 2;
               }
-              lastAboveRight = drawX + maxW / 2;
+            }
+
+            if (belowList.length) {
+              const maxW = Math.max(...belowList.map(s => ctx.measureText(s.label).width));
+              const leftEdge = drawX - maxW / 2;
+              if (isCur || leftEdge >= lastBelowRight + gapPx) {
+                ctx.textBaseline = 'top';
+                const baseY = Math.round(Math.min(paneH - 16, yLow + 5) * verticalPixelRatio);
+                for (let k = 0; k < belowList.length; k++) {
+                  const s = belowList[k];
+                  const dy = Math.min(Math.round((paneH - 12) * verticalPixelRatio), baseY + k * lineStep);
+                  ctx.strokeText(s.label, drawX, dy);
+                  ctx.fillStyle = s.color;
+                  ctx.fillText(s.label, drawX, dy);
+                }
+                lastBelowRight = drawX + maxW / 2;
+              }
             }
           }
-
-          if (belowList.length) {
-            const maxW = Math.max(...belowList.map(s => ctx.measureText(s.label).width));
-            const leftEdge = drawX - maxW / 2;
-            if (isCur || leftEdge >= lastBelowRight + gapPx) {
-              ctx.textBaseline = 'top';
-              const baseY = Math.round(Math.min(paneH - 16, yLow + 5) * verticalPixelRatio);
-              for (let k = 0; k < belowList.length; k++) {
-                const s = belowList[k];
-                const dy = Math.min(Math.round((paneH - 12) * verticalPixelRatio), baseY + k * lineStep);
-                ctx.strokeText(s.label, drawX, dy);
-                ctx.fillStyle = s.color;
-                ctx.fillText(s.label, drawX, dy);
-              }
-              lastBelowRight = drawX + maxW / 2;
-            }
-          }
+        } finally {
+          ctx.restore();
         }
-        ctx.restore();
       });
     }
 };
@@ -3623,6 +3626,8 @@ async function switchStock(code) {
     allCloses    = data.closes;
     candleIdxMap = data.idxMap;
     allMAs       = data.mas;
+    clearSignCache();
+    lastSignCursorIdx = -1;
 
     // 通貨ペア等の価格桁数に応じて priceFormat を切り替え (ドルストレートや低位アルトコイン等は小数第4位)
     const isSmallPrice = allCandles.some(c => c.close < 10);
@@ -4017,6 +4022,7 @@ function clearCursorCrosshair() {
 /** 1日進む（高速: update()を使用、ズーム保持） */
 function goNext() {
   if (!allCandles.length || cursor >= allCandles.length - 1) return;
+  const prevCursor = cursor;
   cursor++;
   if (cursor > maxCursor) {
     maxCursor = cursor;
@@ -4038,6 +4044,7 @@ function goNext() {
   }
   lastCrosshairKey = 'cursor_' + cursor;
   showBarInfo(cursor);
+  refreshCursorSignLabels(prevCursor);
   if (signVisible) {
     const signs = evalBarSigns(cursor);
     if (signs.length) {
@@ -4049,11 +4056,13 @@ function goNext() {
 /** 1日戻る（これまでに表示されたチャートを残したまま、注目バーを1日左へ移動） */
 function goPrev() {
   if (!allCandles.length || cursor <= 0) return;
+  const prevCursor = cursor;
   cursor--;
   scrollKeepZoom();
   setCursorCrosshair(cursor);
   lastCrosshairKey = 'cursor_' + cursor;
   showBarInfo(cursor);
+  refreshCursorSignLabels(prevCursor);
 }
 
 /** 最新バーへジャンプ */
@@ -4628,8 +4637,12 @@ function setCandleColor(idx, actionType) {
     allCandles[idx].color = color;
     allCandles[idx].wickColor = color;
     allCandles[idx].borderColor = color;
-    // 描画済みのバーのみ更新（未描画のバーは refreshChart で反映される）
-    if (idx <= cursor) candleSeries.update({ ...allCandles[idx] });
+    // 描画済みの最新バーのみ update()、過去バーは setData() で安全に反映（未描画バーは stepForwardChart/refreshChart で反映）
+    if (idx === lastRenderedCursor) {
+      candleSeries.update({ ...allCandles[idx] });
+    } else if (idx < lastRenderedCursor) {
+      candleSeries.setData(allCandles.slice(0, lastRenderedCursor + 1));
+    }
   }
 }
 
