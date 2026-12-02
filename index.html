@@ -2012,8 +2012,9 @@ function createTradeLabelPrimitive(getLabelMap, getSeries) {
         const to = Math.min(Math.ceil(range.to) + 1, from + 3000);
 
         const fontPx = Math.max(9, Math.round(11 * verticalPixelRatio));
+        const pnlFontPx = Math.max(8, Math.round(10 * verticalPixelRatio));
+        const lineStep = Math.round(13 * verticalPixelRatio);
         ctx.save();
-        ctx.font = `700 ${fontPx}px 'Roboto Mono', monospace`;
         ctx.textAlign = 'center';
         ctx.textBaseline = 'bottom';
         ctx.lineJoin = 'round';
@@ -2032,10 +2033,20 @@ function createTradeLabelPrimitive(getLabelMap, getSeries) {
           if (x < -30 || x > paneW + 30) continue;
 
           const drawX = Math.round(x * horizontalPixelRatio);
-          const drawY = Math.round(Math.max(14, yHigh - 5) * verticalPixelRatio);
+          const minTop = item.closeText ? 27 : 14;
+          const drawY = Math.round(Math.max(minTop, yHigh - 5) * verticalPixelRatio);
+          ctx.font = `700 ${fontPx}px 'Roboto Mono', monospace`;
           ctx.strokeText(item.text, drawX, drawY);
           ctx.fillStyle = item.color;
           ctx.fillText(item.text, drawX, drawY);
+
+          if (item.closeText) {
+            const pnlY = drawY - lineStep;
+            ctx.font = `700 ${pnlFontPx}px 'Roboto Mono', 'Noto Sans JP', sans-serif`;
+            ctx.strokeText(item.closeText, drawX, pnlY);
+            ctx.fillStyle = item.closeColor || '#d1d4dc';
+            ctx.fillText(item.closeText, drawX, pnlY);
+          }
         }
         ctx.restore();
       });
@@ -2639,8 +2650,8 @@ function createSignLabelPrimitive(getSeries) {
             if (x < -40 || x > paneW + 40) continue;
 
             const drawX = Math.round(x * horizontalPixelRatio);
-            const hasTradeLabel = tradeLabelsDaily.has(toDateStr(d.time));
-            const aboveOffset = hasTradeLabel ? 19 : 5;
+            const tradeItem = tradeLabelsDaily.get(toDateStr(d.time));
+            const aboveOffset = tradeItem ? (tradeItem.closeText ? 32 : 19) : 5;
             const isCur = (i === cursor);
 
             const aboveList = signs.filter(s => s.pos === 'above');
@@ -4617,16 +4628,39 @@ function refreshTradeLabels() {
   for (const fn of tradeLabelUpdaters) fn();
 }
 
-/** 売買後の建玉数（売-買）と最後の売買色を日足・週足・月足ラベルに記録 */
-function recordTradeLabel(idx, actionType) {
+function upsertTradeLabel(map, key, text, color, closeStats) {
+  const prev = map.get(key);
+  let hasClose = !!(prev && prev.hasClose);
+  let closePnl = prev && prev.hasClose ? prev.closePnl : 0;
+  let closeCost = prev && prev.hasClose ? prev.closeCost : 0;
+  if (closeStats && closeStats.hasClose) {
+    hasClose = true;
+    closePnl += closeStats.pnl;
+    closeCost += closeStats.cost;
+  }
+  let closeText = null;
+  let closeColor = null;
+  if (hasClose) {
+    const pnlVal = Math.round(closePnl);
+    const sign = pnlVal > 0 ? '+' : '';
+    const yenStr = `${sign}${pnlVal.toLocaleString()}円`;
+    const pctStr = closeCost > 0 ? ` (${closePnl > 0 ? '+' : ''}${(closePnl / closeCost * 100).toFixed(1)}%)` : '';
+    closeText = yenStr + pctStr;
+    closeColor = pnlVal > 0 ? '#f23645' : (pnlVal < 0 ? '#26a69a' : '#d1d4dc');
+  }
+  map.set(key, { text, color, hasClose, closePnl, closeCost, closeText, closeColor });
+}
+
+/** 売買後の建玉数（売-買）と最後の売買色、決済損益を日足・週足・月足ラベルに記録 */
+function recordTradeLabel(idx, actionType, closeStats = null) {
   if (idx < 0 || idx >= allCandles.length) return;
   const color = TRADE_ACTION_COLORS[actionType];
   if (!color) return;
   const s = toDateStr(allCandles[idx].time);
-  const label = { text: `${tLotsSell.length}-${tLotsBuy.length}`, color };
-  tradeLabelsDaily.set(s, label);
-  tradeLabelsWeekly.set(getMonday(s), label);
-  tradeLabelsMonthly.set(s.slice(0, 7) + '-01', label);
+  const text = `${tLotsSell.length}-${tLotsBuy.length}`;
+  upsertTradeLabel(tradeLabelsDaily, s, text, color, closeStats);
+  upsertTradeLabel(tradeLabelsWeekly, getMonday(s), text, color, closeStats);
+  upsertTradeLabel(tradeLabelsMonthly, s.slice(0, 7) + '-01', text, color, closeStats);
   refreshTradeLabels();
 }
 
@@ -4664,21 +4698,27 @@ function takeLotsToClose(side, n, price) {
 }
 
 /** 決済された建玉群の損益を集計して履歴に記録する共通ヘルパー */
-function recordClosedLots(side, closed, idx, price, label) {
+function recordClosedLots(side, closed, idx, price, label, statsOut = null) {
   if (!closed.length) return 0;
   const pnl = closed.reduce((s, l) => s + lotPnl(l, side, price), 0);
   const qty = closed.reduce((s, l) => s + l.unit, 0);
+  const cost = closed.reduce((s, l) => s + l.price * l.unit, 0);
   tRealizedPnL += pnl;
   addHistory(allCandles[idx].time, label, qty, price, pnl, avgLotPrice(closed), closed, idx);
+  if (statsOut) {
+    statsOut.hasClose = true;
+    statsOut.pnl += pnl;
+    statsOut.cost += cost;
+  }
   return qty;
 }
 
 /** 建玉を決済して履歴に記録 */
-function closeLots(side, n, idx, price, label) {
+function closeLots(side, n, idx, price, label, statsOut = null) {
   if (n <= 0) return 0;
   const closed = takeLotsToClose(side, n, price);
   if (!closed.length) return 0;
-  recordClosedLots(side, closed, idx, price, label);
+  recordClosedLots(side, closed, idx, price, label, statsOut);
   return closed.length;
 }
 
@@ -4689,6 +4729,7 @@ function settleExpiredLots(idx) {
   const c = allCandles[idx];
   const curDate = toDateStr(c.time);
   const price = c.open;
+  const closeStats = { hasClose: false, pnl: 0, cost: 0 };
 
   const closeExpiredSide = (side) => {
     const lots = side === 'buy' ? tLotsBuy : tLotsSell;
@@ -4702,7 +4743,7 @@ function settleExpiredLots(idx) {
     if (!expired.length) return 0;
     if (side === 'buy') tLotsBuy = remain; else tLotsSell = remain;
     const label = side === 'buy' ? '買決済(6ヶ月期日)' : '売決済(6ヶ月期日)';
-    return recordClosedLots(side, expired, idx, price, label);
+    return recordClosedLots(side, expired, idx, price, label, closeStats);
   };
 
   const closedSellQty = closeExpiredSide('sell');
@@ -4713,7 +4754,7 @@ function settleExpiredLots(idx) {
       ? 'settle_all'
       : (closedBuyQty > 0 ? 'buy_close' : 'sell_close');
     setCandleColor(idx, actionType);
-    recordTradeLabel(idx, actionType);
+    recordTradeLabel(idx, actionType, closeStats);
 
     const parts = [];
     if (closedSellQty > 0) parts.push(`売 ${closedSellQty}株`);
@@ -4739,10 +4780,11 @@ function executeAction(action, idx, price) {
   try {
     if (action.kind === 'settle') {
       if (!tLotsSell.length && !tLotsBuy.length) return;
-      closeLots('sell', tLotsSell.length, idx, price, '売決済(区切)');
-      closeLots('buy',  tLotsBuy.length,  idx, price, '買決済(区切)');
+      const closeStats = { hasClose: false, pnl: 0, cost: 0 };
+      closeLots('sell', tLotsSell.length, idx, price, '売決済(区切)', closeStats);
+      closeLots('buy',  tLotsBuy.length,  idx, price, '買決済(区切)', closeStats);
       setCandleColor(idx, 'settle_all');
-      recordTradeLabel(idx, 'settle_all');
+      recordTradeLabel(idx, 'settle_all', closeStats);
       return;
     }
 
@@ -4758,10 +4800,11 @@ function executeAction(action, idx, price) {
     } else if (action.delta < 0) {
       const n = Math.min(Math.abs(action.delta), lots.length);
       const label = (side === 'buy' ? '買決済' : '売決済') + `(${CLOSE_ORDER_LABEL[tCloseOrder]})`;
-      if (closeLots(side, n, idx, price, label) > 0) {
+      const closeStats = { hasClose: false, pnl: 0, cost: 0 };
+      if (closeLots(side, n, idx, price, label, closeStats) > 0) {
         const actionType = side === 'buy' ? 'buy_close' : 'sell_close';
         setCandleColor(idx, actionType);
-        recordTradeLabel(idx, actionType);
+        recordTradeLabel(idx, actionType, closeStats);
       }
     }
   } finally {
