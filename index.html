@@ -2127,6 +2127,9 @@ const SIGN_GROUPS = [
       { label: 'NG:突込', desc: '売られ過ぎ・突っ込み禁止', color: '#FFD54F' },
       { label: 'NG:逆売', desc: '上向き中長期線・売り禁止', color: '#FFD54F' },
       { label: 'NG:密集', desc: '移動平均線密集・見送り', color: '#90A4AE' },
+      { label: 'NG:頭上線', desc: '下向き中長期線の直下・反落警戒', color: '#FFD54F' },
+      { label: 'NG:直下線', desc: '上向き中長期線の直上・跳ね返り警戒', color: '#FFD54F' },
+      { label: 'NG:逆張買', desc: '下落トレンド中の買い・見送り', color: '#FFD54F' },
     ],
   },
   {
@@ -2355,6 +2358,7 @@ function evalBarSigns(idx) {
   const dev50  = sma50  ? ((c.close - sma50) / sma50) * 100 : null;
   const dev100 = sma100 ? ((c.close - sma100) / sma100) * 100 : null;
 
+  const dev20Raw = dev20;
   const signs = [];
   const pushSign = (kind, label, alert, color, pos, prio) => {
     if (!isSignLabelEnabled(label)) return;
@@ -2362,8 +2366,11 @@ function evalBarSigns(idx) {
   };
 
   // --- 基本シグナルフラグ ---
-  const isKafunshin = isBull && sma5 != null && pSma5 != null && c.close > sma5 && prev.close <= pSma5 && sma5 >= pSma5;
-  const isGyakuKafunshin = isBear && sma5 != null && pSma5 != null && c.close < sma5 && prev.close >= pSma5 && sma5 <= pSma5;
+  // 5日線の向き厳格化：下向き5日線の陽線抜けは下半身と見なさず、上向き5日線の陰線割れは逆下半身と見なさない
+  const sma5Up = sma5 != null && pSma5 != null && p2Sma5 != null && (sma5 > pSma5 || (sma5 === pSma5 && pSma5 > p2Sma5));
+  const sma5Dn = sma5 != null && pSma5 != null && p2Sma5 != null && (sma5 < pSma5 || (sma5 === pSma5 && pSma5 < p2Sma5));
+  const isKafunshin = isBull && sma5 != null && pSma5 != null && c.close > sma5 && prev.close <= pSma5 && sma5Up;
+  const isGyakuKafunshin = isBear && sma5 != null && pSma5 != null && c.close < sma5 && prev.close >= pSma5 && sma5Dn;
 
   const isPPPNow = sma5 != null && sma20 != null && sma50 != null && sma100 != null &&
                    sma5 > sma20 && sma20 > sma50 && sma50 > sma100;
@@ -2392,13 +2399,14 @@ function evalBarSigns(idx) {
   const isBuyOshime = isBull && sma5 != null && pSma5 != null && sma5 > pSma5 &&
                       c.low <= sma5 * 1.005 && c.close > sma5 && prev.close >= pSma5;
 
-  const hasBuySignal = isKafunshin || (isBull && isPPPNow && !isPPPPrev) || isBuyMonowakare || isBreakUpMidLong || isBuyOshime;
+  const isPPPEntry = isBull && isPPPNow && !isPPPPrev && dev20Raw != null && dev20Raw >= 0.4 && dev20Raw <= 3.8;
+  const hasBuySignal = isKafunshin || isPPPEntry || isBuyMonowakare || isBreakUpMidLong || isBuyOshime;
   const hasSellSignal = isGyakuKafunshin || (isBear && isGyakuPPPNow && !isGyakuPPPPrev) || isSellMonowakare || isBreakDnMidLong;
 
   // --- 5. 見送り・NGフィルター ---
-  const isBuyOverheated = (dev5 != null && dev5 >= 4.0) || (dev20 != null && dev20 >= 6.0) ||
+  const isBuyOverheated = (dev5 != null && dev5 >= 4.0) || (dev20 != null && dev20 >= 5.0) ||
                           (dev50 != null && dev50 >= 7.0) || (dev100 != null && dev100 >= 10.0);
-  const isSellOverheated = (dev5 != null && dev5 <= -3.0) || (dev20 != null && dev20 <= -4.5) ||
+  const isSellOverheated = (dev5 != null && dev5 <= -2.5) || (dev20 != null && dev20 <= -4.0) ||
                            (dev50 != null && dev50 <= -8.0) || (dev100 != null && dev100 <= -9.0);
   const isDenseB = dev20 != null && dev50 != null && dev100 != null &&
                    Math.abs(dev20) <= 2.0 && Math.abs(dev50) <= 2.0 && Math.abs(dev100) <= 2.0;
@@ -2407,6 +2415,29 @@ function evalBarSigns(idx) {
   const isDnTrend = sma50 != null && pSma50 != null && sma100 != null && pSma100 != null &&
                     c.close < sma100 && sma50 < pSma50 && sma100 < pSma100;
 
+  // 中長期線の壁・クッションフィルター
+  const dn50 = sma50 != null && pSma50 != null && sma50 < pSma50;
+  const dn100 = sma100 != null && pSma100 != null && sma100 < pSma100;
+  const up50 = sma50 != null && pSma50 != null && sma50 > pSma50;
+  const up100 = sma100 != null && pSma100 != null && sma100 > pSma100;
+  // 買い：頭上(-2%〜0%)に下向き50/100日線
+  const isHeadWall = (dn50 && dev50 != null && dev50 >= -2.0 && dev50 < 0) ||
+                     (dn100 && dev100 != null && dev100 >= -2.0 && dev100 < 0);
+  // 売り：直下(0%〜+3.5%)に上向き50/100日線
+  const isUnderSupport = (up50 && dev50 != null && dev50 >= 0 && dev50 <= 3.5) ||
+                         (up100 && dev100 != null && dev100 >= 0 && dev100 <= 3.5);
+  // 逆張り買い：50/100日線とも下向きかつ株価<SMA50
+  const isCounterBuy = dn50 && dn100 && sma50 != null && c.close < sma50;
+
+  if (hasBuySignal && isHeadWall) {
+    pushSign('ng', 'NG:頭上線', '[NG] 下向き中長期線の直下・反落警戒', '#FFD54F', 'above', 4);
+  }
+  if (hasSellSignal && isUnderSupport) {
+    pushSign('ng', 'NG:直下線', '[NG] 中長期線の直上・跳ね返り警戒', '#FFD54F', 'below', 4);
+  }
+  if (hasBuySignal && isCounterBuy) {
+    pushSign('ng', 'NG:逆張買', '[NG] 下落トレンド中の買い・見送り', '#FFD54F', 'above', 4);
+  }
   if (hasBuySignal && isBuyOverheated) {
     pushSign('ng', 'NG:高値', '[NG] 乖離過大・飛びつき禁止', '#FFD54F', 'above', 4);
   }
@@ -2435,8 +2466,8 @@ function evalBarSigns(idx) {
   }
 
   // --- 1. 買いエントリー（NG除外フィルターに該当しない場合のみ表示） ---
-  if (!isBuyOverheated && !isDenseB) {
-    if (isBull && isPPPNow && !isPPPPrev) {
+  if (!isBuyOverheated && !isDenseB && !isHeadWall && !isCounterBuy) {
+    if (isPPPEntry) {
       pushSign('buy', '買:PPP', '[買] 完全PPP・上昇初動', '#00E676', 'below', 2);
     } else if (isKafunshin) {
       pushSign('buy', '買:下半身', '[買] 陽線・5日線上抜け', '#00E676', 'below', 2);
@@ -2450,7 +2481,7 @@ function evalBarSigns(idx) {
   }
 
   // --- 2. 売りエントリー（NG除外フィルターに該当しない場合のみ表示） ---
-  if (!isSellOverheated && !isUpTrend && !isDenseB) {
+  if (!isSellOverheated && !isUpTrend && !isDenseB && !isUnderSupport) {
     if (isBear && isGyakuPPPNow && !isGyakuPPPPrev) {
       pushSign('sell', '売:逆PPP', '[売] 逆PPP・下落加速', '#B388FF', 'above', 2);
     } else if (isGyakuKafunshin) {
@@ -2476,14 +2507,17 @@ function evalBarSigns(idx) {
       pushSign('cut', '切:-3%', '[切] 損切りライン到達・即撤退', '#FF3D00', hasBuy ? 'above' : 'below', 5);
     }
     // 5日線逆行（損切り or 利確）
-    if (hasBuy && isGyakuKafunshin) {
+    // 終値が5日線を逆抜け（ヘッジ延命禁止・機械的に全決済）
+    const buyAgainst5 = isBear && sma5 != null && c.close < sma5;
+    const sellAgainst5 = isBull && sma5 != null && c.close > sma5;
+    if (hasBuy && buyAgainst5) {
       if (buyRetPct < 0) {
         pushSign('cut', '切:5日割', '[切] 5日線逆行・一括損切り', '#FF3D00', 'above', 5);
       } else {
         pushSign('tp', '利:5日割', '[利] 5日線逆行・手仕舞い', '#00E5FF', 'above', 3);
       }
     }
-    if (hasSell && isKafunshin) {
+    if (hasSell && sellAgainst5) {
       if (sellRetPct < 0) {
         pushSign('cut', '切:5日抜', '[切] 5日線逆行・一括損切り', '#FF3D00', 'below', 5);
       } else {
@@ -2493,6 +2527,13 @@ function evalBarSigns(idx) {
     // ドテン時（買い玉残存で新規売りサイン）
     if (hasBuy && !hasSell && hasSellSignal && (!isUpTrend)) {
       pushSign('cut', '切:全決済', '[切] ヘッジ禁止・買い玉全切り', '#FF3D00', 'above', 5);
+    }
+    if (hasSell && !hasBuy && hasBuySignal && !isDnTrend) {
+      pushSign('cut', '切:全決済', '[切] ヘッジ禁止・売り玉全切り', '#FF3D00', 'below', 5);
+    }
+    // 両建て状態は塩漬け防止のため即全決済
+    if (hasBuy && hasSell) {
+      pushSign('cut', '切:全決済', '[切] 両建て禁止・全玉決済', '#FF3D00', 'above', 5);
     }
     // 連続逆行足
     if (hasBuy && isBear && prevBear && buyRetPct > 0) {
@@ -2518,7 +2559,8 @@ function evalBarSigns(idx) {
     // 日柄（9の法則）
     const upDays = hasBuy ? countTrendBars(idx, 'up') : 0;
     const dnDays = hasSell ? countTrendBars(idx, 'dn') : 0;
-    if ((hasBuy && [9, 12, 16].includes(upDays) && (isKoma || isBear)) ||
+    if ((hasBuy && buyRetPct > 0 && dev20 != null && dev20 >= 8.0) ||
+        (hasBuy && [9, 12, 16].includes(upDays) && (isKoma || isBear)) ||
         (hasSell && [9, 14, 16].includes(dnDays) && (isKoma || isBull))) {
       pushSign('tp', '利:9本目', '[利] 日柄到達・手仕舞い警戒', '#00E5FF', hasBuy ? 'above' : 'below', 3);
     }
