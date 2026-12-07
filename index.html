@@ -287,6 +287,29 @@
     .tp-btn-rand { background: rgba(77, 208, 225, 0.13); border-color: rgba(77, 208, 225, 0.36); color: #cceff4; }
     .tp-btn-rand:hover { background: rgba(77, 208, 225, 0.23); border-color: rgba(77, 208, 225, 0.62); }
     .tp-btn-hist { background: rgba(240, 98, 146, 0.13); border-color: rgba(240, 98, 146, 0.36); color: #f7cde0; }
+    .tp-btn-review { background: rgba(38, 198, 218, 0.13); border-color: rgba(38, 198, 218, 0.4); color: #b2ebf2; }
+    .tp-btn-review:hover { background: rgba(38, 198, 218, 0.25); }
+    #review-bar { position: fixed; left: 50%; bottom: 14px; transform: translateX(-50%); z-index: 60;
+      background: rgba(20,24,38,0.96); border: 1px solid #26c6da; border-radius: 10px; padding: 8px 12px;
+      max-width: 94vw; box-shadow: 0 4px 18px rgba(0,0,0,0.5); color: var(--text); font-size: 12px; }
+    #review-bar .rv-title { font-weight: 700; color: #4dd0e1; margin-bottom: 4px; }
+    #rv-info { margin-bottom: 6px; line-height: 1.5; max-width: 560px; word-break: break-all; }
+    #review-bar .rv-btns { display: flex; gap: 6px; flex-wrap: wrap; }
+    #review-bar .rv-btns button { background: var(--hover); border: 1px solid var(--border); color: var(--text);
+      padding: 5px 10px; border-radius: 5px; font-size: 12px; cursor: pointer; font-family: inherit; }
+    #review-bar .rv-btns button:hover { border-color: #26c6da; }
+    #review-bar .rv-btns .rv-retry { background: rgba(255,167,38,0.18); border-color: #ffa726; }
+    #review-bar .rv-btns button { min-height: 34px; touch-action: manipulation; }
+    #rv-info { max-height: 22vh; overflow-y: auto; -webkit-overflow-scrolling: touch; }
+    @media (max-width: 800px), (orientation: portrait), (pointer: coarse) {
+      /* スマホ・タブレット: 下部の操作ボタンを隠さないよう、ヘッダー直下に小さく表示 */
+      #review-bar { top: 52px; bottom: auto; width: 96vw; max-width: 96vw; padding: 6px 8px; font-size: 11px;
+        background: rgba(20,24,38,0.92); }
+      #review-bar .rv-title { margin-bottom: 2px; }
+      #rv-info { max-width: none; max-height: 11vh; margin-bottom: 4px; }
+      #review-bar .rv-btns { gap: 4px; flex-wrap: nowrap; }
+      #review-bar .rv-btns button { flex: 1 1 auto; padding: 6px 4px; font-size: 11px; white-space: nowrap; min-height: 38px; }
+    }
     .tp-btn-hist:hover { background: rgba(240, 98, 146, 0.23); border-color: rgba(240, 98, 146, 0.62); }
 
     .tp-pos-section { flex: 1; }
@@ -1051,6 +1074,8 @@
         <button class="tp-btn tp-btn-disp" onclick="openDisplayModal()" title="MA・ロウソク・終値の表示と線の太さを設定">表示</button>
         <button id="btn-sign-toggle" class="tp-btn tp-btn-disp" onclick="openSignModal()" title="サインラベルごとの表示/非表示を設定">サイン</button>
         <button class="tp-btn tp-btn-hist" onclick="showHistory()">取引履歴</button>
+        <button class="tp-btn tp-btn-review" onclick="document.getElementById('review-file').click()" title="TSV txt出力した取引履歴を取り込み、トレードを再現します">📖 復習</button>
+        <input type="file" id="review-file" accept=".txt,.tsv,text/plain" style="display:none" onchange="reviewImportFile(this)">
       </div>
     </div>
 
@@ -1311,6 +1336,16 @@
 </div>
 
 <div id="trade-toast" class="trade-toast"></div>
+<div id="review-bar" style="display:none;">
+  <div class="rv-title">📖 復習モード <span id="rv-pos"></span></div>
+  <div id="rv-info"></div>
+  <div class="rv-btns">
+    <button onclick="reviewStep(-1)">◀ 前の取引</button>
+    <button onclick="reviewStep(1)">次の取引 ▶</button>
+    <button class="rv-retry" onclick="reviewRetry()" title="次の取引の直前の局面から、自分で売買をやり直します">🔁 ここからやり直し</button>
+    <button onclick="reviewExit()">✕ 終了</button>
+  </div>
+</div>
 
 <!-- ====================================================
      JavaScript: チャートロジック
@@ -5537,6 +5572,182 @@ function closeHistory() {
   document.getElementById('hist-modal').classList.remove('open');
 }
 
+/* ======================================================
+   復習モード: TSV txt を取り込み、トレードを再現
+====================================================== */
+let reviewRows = [];     // 時系列順の取引 { idx, date, type, side, kind, qty, price, note, order }
+let reviewPos = 0;       // 適用済みの取引数
+let reviewUnit = 100;    // 取り込みファイルの数量の最大公約数（1枚あたり株数）
+let reviewActive = false;
+
+function reviewGcd(a, b) { return b ? reviewGcd(b, a % b) : a; }
+
+function reviewParseTSV(text) {
+  const rows = [];
+  for (const line of text.replace(/^\uFEFF/, '').split(/\r?\n/)) {
+    const c = line.split('\t');
+    if (c.length < 6 || !/^\d{6}$/.test(c[0].trim())) continue;
+    const m = c[2].trim().match(/^(買|売)(追加|決済)(?:\((.*)\))?/);
+    if (!m) continue;
+    const qty = parseInt(String(c[3]).replace(/,/g, ''), 10);
+    const price = parseFloat(String(c[5]).replace(/,/g, ''));
+    if (!(qty > 0) || isNaN(price)) continue;
+    const d = c[0].trim();
+    const orderMap = { '古い順': 'fifo', '新しい順': 'lifo', '利益順': 'profit', '損失順': 'loss' };
+    rows.push({
+      date: `20${d.slice(0, 2)}-${d.slice(2, 4)}-${d.slice(4, 6)}`,
+      code: c[1].trim().split(/\s+/)[0],
+      type: c[2].trim(),
+      side: m[1] === '買' ? 'buy' : 'sell',
+      kind: m[2] === '追加' ? 'entry' : 'close',
+      order: orderMap[m[3]] || 'fifo',
+      qty, price,
+      pnl: c[6] != null ? c[6].trim() : '',
+      note: (c[9] || '').trim(),
+    });
+  }
+  return rows.reverse(); // TSVは新しい順 → 時系列順へ
+}
+
+async function reviewImportFile(input) {
+  const file = input.files && input.files[0];
+  input.value = '';
+  if (!file) return;
+  let text;
+  try { text = await file.text(); } catch (_) { alert('ファイルを読み込めませんでした'); return; }
+  let rows = reviewParseTSV(text);
+  if (!rows.length) { alert('取引データを読み取れませんでした。「TSV txt出力」のファイルを選んでください。'); return; }
+
+  // 最も多い銘柄コードを対象にする
+  const cnt = {};
+  rows.forEach(r => { cnt[r.code] = (cnt[r.code] || 0) + 1; });
+  const code = Object.keys(cnt).sort((a, b) => cnt[b] - cnt[a])[0];
+  const skipped = rows.length - cnt[code];
+  rows = rows.filter(r => r.code === code);
+
+  stopAuto();
+  if (currentCode !== code || !allCandles.length) await switchStock(code);
+  if (currentCode !== code || !allCandles.length) { alert(`銘柄 ${code} のデータを読み込めませんでした`); return; }
+
+  for (const r of rows) {
+    const i = candleIdxMap.get(r.date);
+    r.idx = i == null ? -1 : i;
+  }
+  const missing = rows.filter(r => r.idx < 0).length;
+  rows = rows.filter(r => r.idx >= 0);
+  if (!rows.length) { alert('取引日がチャートデータの期間に見つかりませんでした'); return; }
+
+  reviewRows = rows;
+  reviewUnit = rows.reduce((g, r) => reviewGcd(g, r.qty), 0) || 100;
+  reviewActive = true;
+  document.getElementById('review-bar').style.display = '';
+  reviewShow(0);
+  const warn = [];
+  if (skipped) warn.push(`他銘柄 ${skipped}件は除外`);
+  if (missing) warn.push(`期間外 ${missing}件は除外`);
+  showTradeToast(`📖 ${code} の取引 ${rows.length}件を読み込みました` + (warn.length ? `（${warn.join('／')}）` : ''));
+}
+
+/** 取引 rows[0..k) を再現して建玉・履歴・ローソク色を復元する */
+function reviewApply(k) {
+  resetTradeState(true);
+  const unitEl = document.getElementById('trade-unit');
+  const savedUnit = unitEl.value;
+  const savedOrder = tCloseOrder;
+  const savedRendered = lastRenderedCursor;
+  lastRenderedCursor = -1; // 再現中はチャート逐次更新を省略（直後にrefreshChartで一括描画）
+  unitEl.value = reviewUnit;
+  try {
+    for (let i = 0; i < k; i++) {
+      const r = reviewRows[i];
+      const lots = Math.max(1, Math.round(r.qty / reviewUnit));
+      if (r.kind === 'close') {
+        const have = (r.side === 'buy' ? tLotsBuy : tLotsSell).length;
+        if (!have) continue;
+        tCloseOrder = r.order;
+        executeAction({ kind: r.side, delta: -Math.min(lots, have) }, r.idx, r.price);
+      } else {
+        executeAction({ kind: r.side, delta: lots }, r.idx, r.price);
+      }
+      if (tHistory[0]) {
+        tHistory[0].type = r.type;
+        if (r.note) tHistory[0].note = r.note;
+      }
+    }
+  } finally {
+    lastRenderedCursor = savedRendered;
+    unitEl.value = savedUnit;
+    tCloseOrder = savedOrder;
+  }
+}
+
+function reviewRebuild(k, cursorIdx) {
+  reviewApply(k);
+  clearSignCache();
+  lastSignCursorIdx = -1;
+  cursor = Math.max(0, Math.min(cursorIdx, allCandles.length - 1));
+  maxCursor = cursor;
+  clearCursorCrosshair();
+  refreshChart();
+  scrollKeepZoom();
+  showBarInfo(cursor);
+  updateTradePanel();
+}
+
+/** 第k取引まで実行済みの状態（k=0は最初の取引の直前）を表示 */
+function reviewShow(k) {
+  k = Math.max(0, Math.min(k, reviewRows.length));
+  reviewPos = k;
+  const first = reviewRows[0];
+  const idx = k === 0 ? Math.max(0, first.idx - 1) : reviewRows[k - 1].idx;
+  reviewRebuild(k, idx);
+  reviewRenderBar();
+}
+
+function reviewStep(d) {
+  if (!reviewActive) return;
+  const k = reviewPos + d;
+  if (k < 0 || k > reviewRows.length) return;
+  reviewShow(k);
+}
+
+function reviewRenderBar() {
+  document.getElementById('rv-pos').textContent = `${reviewPos} / ${reviewRows.length}`;
+  const el = document.getElementById('rv-info');
+  if (reviewPos === 0) {
+    const n = reviewRows[0];
+    el.innerHTML = `開始前。最初の取引: ${escapeHtml(n.date)} ${escapeHtml(n.type)}`;
+    return;
+  }
+  const r = reviewRows[reviewPos - 1];
+  const pnl = r.kind === 'close' && r.pnl !== '' ? ` / 損益 ${escapeHtml(r.pnl)}円` : '';
+  const sg = (tHistory[0] && tHistory[0].entrySigns && tHistory[0].entrySigns.length) ? `<br>現行ロジックのサイン: ${escapeHtml(tHistory[0].entrySigns.join(' '))}` : '';
+  el.innerHTML = `<b>${escapeHtml(r.date)} ${escapeHtml(r.type)}</b> ${r.qty}株 @ ${r.price.toLocaleString()}${pnl}` +
+    (r.note ? `<br>メモ: ${escapeHtml(r.note)}` : '') + sg;
+}
+
+/** 次の取引の直前の局面（判断した足）まで戻し、復習モードを終了して自分で打ち直す */
+function reviewRetry() {
+  if (!reviewActive) return;
+  const next = reviewRows[reviewPos];
+  let idx = reviewPos > 0 ? reviewRows[reviewPos - 1].idx : 0;
+  let modeNote = '';
+  if (next) {
+    const c = allCandles[next.idx];
+    const isNextOpen = c && Math.abs(next.price - c.open) < Math.abs(next.price - c.close);
+    idx = Math.max(idx, isNextOpen ? next.idx - 1 : next.idx);
+    modeNote = isNextOpen ? '（この取引は翌日寄付約定でした）' : '（この取引は当日終値約定でした）';
+  }
+  reviewRebuild(reviewPos, idx);
+  reviewExit();
+  showTradeToast(`🔁 ${toDateStr(allCandles[cursor].time)} の局面からやり直せます${modeNote}`);
+}
+
+function reviewExit() {
+  reviewActive = false;
+  document.getElementById('review-bar').style.display = 'none';
+}
+
 /** 取引履歴をクリップボードにコピー (TSV形式) */
 function buildHistoryTSV() {
   let text = "日時\t銘柄\t操作\t数量\t建値\t約定値\t損益\t損益率\t保有バー数\tメモ\n";
@@ -5561,18 +5772,41 @@ function copyHistory() {
 }
 
 /** テキストをUTF-8(BOM付き)の.txtとしてダウンロード */
-function downloadTextFile(text, filename) {
+async function downloadTextFile(text, filename) {
   const blob = new Blob(['\uFEFF', text], { type: 'text/plain;charset=utf-8' });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = filename;
-  document.body.appendChild(a);
-  a.click();
-  document.body.removeChild(a);
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  // 1) 保存ダイアログ (Chrome/Edge): ダウンロードがブロックされる環境でも保存できる
+  if (window.showSaveFilePicker) {
+    try {
+      const fh = await window.showSaveFilePicker({
+        suggestedName: filename,
+        types: [{ description: 'テキストファイル', accept: { 'text/plain': ['.txt'] } }],
+      });
+      const w = await fh.createWritable();
+      await w.write(blob);
+      await w.close();
+      showTradeToast('💾 保存しました: ' + filename);
+      return;
+    } catch (err) {
+      if (err && err.name === 'AbortError') return; // ユーザーがキャンセル
+      console.warn('showSaveFilePicker failed, fallback to anchor download', err);
+    }
+  }
+  // 2) 通常のダウンロード
+  try {
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    a.style.display = 'none';
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(() => { a.remove(); URL.revokeObjectURL(url); }, 30000);
+    showTradeToast('💾 ダウンロードしました: ' + filename);
+  } catch (err) {
+    console.error('download failed', err);
+    alert('ファイル出力に失敗しました。「TSVコピー」ボタンでクリップボードにコピーしてください。');
+  }
 }
-
 function historyFileName(suffix) {
   const d = new Date();
   const p = n => String(n).padStart(2, '0');
