@@ -301,6 +301,14 @@
     #review-bar .rv-btns .rv-retry { background: rgba(255,167,38,0.18); border-color: #ffa726; }
     #review-bar .rv-btns button { min-height: 34px; touch-action: manipulation; }
     #rv-info { max-height: 22vh; overflow-y: auto; -webkit-overflow-scrolling: touch; }
+    #rv-list { display: none; margin-top: 6px; max-height: 36vh; overflow-y: auto; -webkit-overflow-scrolling: touch;
+      border: 1px solid var(--border); border-radius: 6px; background: rgba(10,12,20,0.6); }
+    #rv-list.open { display: block; }
+    #rv-list .rv-item { padding: 7px 8px; border-bottom: 1px solid var(--border); cursor: pointer; line-height: 1.4; touch-action: manipulation; }
+    #rv-list .rv-item:hover { background: var(--hover); }
+    #rv-list .rv-item.cur { background: rgba(38,198,218,0.22); border-left: 3px solid #26c6da; }
+    #rv-list .rv-item .rv-buy { color: #f23645; font-weight: 700; }
+    #rv-list .rv-item .rv-sell { color: #26a69a; font-weight: 700; }
     @media (max-width: 800px), (orientation: portrait), (pointer: coarse) {
       /* スマホ・タブレット: 下部の操作ボタンを隠さないよう、ヘッダー直下に小さく表示 */
       #review-bar { top: 52px; bottom: auto; width: 96vw; max-width: 96vw; padding: 6px 8px; font-size: 11px;
@@ -1339,9 +1347,11 @@
 <div id="review-bar" style="display:none;">
   <div class="rv-title">📖 復習モード <span id="rv-pos"></span></div>
   <div id="rv-info"></div>
+  <div id="rv-list"></div>
   <div class="rv-btns">
     <button onclick="reviewStep(-1)">◀ 前の取引</button>
     <button onclick="reviewStep(1)">次の取引 ▶</button>
+    <button onclick="reviewToggleList()" title="取引一覧から選んでジャンプ">📋 一覧</button>
     <button class="rv-retry" onclick="reviewRetry()" title="次の取引の直前の局面から、自分で売買をやり直します">🔁 ここからやり直し</button>
     <button onclick="reviewExit()">✕ 終了</button>
   </div>
@@ -5681,15 +5691,21 @@ function reviewApply(k) {
   }
 }
 
-function reviewRebuild(k, cursorIdx) {
+/** keepFuture=true: 最後の取引日までローソク足を表示し、スワイプで取引期間を行き来できるようにする */
+function reviewRebuild(k, cursorIdx, keepFuture) {
   reviewApply(k);
   clearSignCache();
   lastSignCursorIdx = -1;
   cursor = Math.max(0, Math.min(cursorIdx, allCandles.length - 1));
   maxCursor = cursor;
+  if (keepFuture && reviewRows.length) {
+    maxCursor = Math.max(cursor, Math.min(reviewRows[reviewRows.length - 1].idx, allCandles.length - 1));
+  }
   clearCursorCrosshair();
   refreshChart();
   scrollKeepZoom();
+  if (cursor < maxCursor) setCursorCrosshair(cursor);
+  lastCrosshairKey = 'cursor_' + cursor;
   showBarInfo(cursor);
   updateTradePanel();
 }
@@ -5700,8 +5716,37 @@ function reviewShow(k) {
   reviewPos = k;
   const first = reviewRows[0];
   const idx = k === 0 ? Math.max(0, first.idx - 1) : reviewRows[k - 1].idx;
-  reviewRebuild(k, idx);
+  reviewRebuild(k, idx, true);
   reviewRenderBar();
+  reviewRenderList();
+}
+
+function reviewToggleList() {
+  const el = document.getElementById('rv-list');
+  el.classList.toggle('open');
+  if (el.classList.contains('open')) reviewRenderList(true);
+}
+
+function reviewRenderList(scroll) {
+  const el = document.getElementById('rv-list');
+  if (!el) return;
+  el.innerHTML = reviewRows.map((r, i) => {
+    const cls = r.side === 'buy' ? 'rv-buy' : 'rv-sell';
+    const pnl = r.kind === 'close' && r.pnl !== '' ? ` 損益${escapeHtml(r.pnl)}` : '';
+    return `<div class="rv-item${i === reviewPos - 1 ? ' cur' : ''}" onclick="reviewJumpTo(${i})">` +
+      `${i + 1}. ${escapeHtml(r.date)} <span class="${cls}">${escapeHtml(r.type)}</span> ${r.qty}株 @${r.price.toLocaleString()}${pnl}</div>`;
+  }).join('');
+  if (scroll) {
+    const cur = el.querySelector('.cur');
+    if (cur) cur.scrollIntoView({ block: 'center' });
+  }
+}
+
+/** 一覧で選んだ取引（i番目）を実行した直後の局面へジャンプ */
+function reviewJumpTo(i) {
+  if (!reviewActive) return;
+  document.getElementById('rv-list').classList.remove('open');
+  reviewShow(i + 1);
 }
 
 function reviewStep(d) {
@@ -5738,14 +5783,24 @@ function reviewRetry() {
     idx = Math.max(idx, isNextOpen ? next.idx - 1 : next.idx);
     modeNote = isNextOpen ? '（この取引は翌日寄付約定でした）' : '（この取引は当日終値約定でした）';
   }
-  reviewRebuild(reviewPos, idx);
+  reviewRebuild(reviewPos, idx, false);
   reviewExit();
   showTradeToast(`🔁 ${toDateStr(allCandles[cursor].time)} の局面からやり直せます${modeNote}`);
 }
 
 function reviewExit() {
+  const wasActive = reviewActive;
   reviewActive = false;
   document.getElementById('review-bar').style.display = 'none';
+  document.getElementById('rv-list').classList.remove('open');
+  // 先の期間を表示したままだと通常モードで先読みになるため、注目バーまでに戻す
+  if (wasActive && cursor < maxCursor) {
+    maxCursor = cursor;
+    clearCursorCrosshair();
+    refreshChart();
+    scrollKeepZoom();
+    showBarInfo(cursor);
+  }
 }
 
 /** 取引履歴をクリップボードにコピー (TSV形式) */
