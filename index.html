@@ -841,21 +841,21 @@
         width: 100%;
       }
       #footer-row1 { margin-bottom: 4px; }
-      #footer-row2 { flex-wrap: nowrap; gap: 4px; }
+      #footer-row2 { flex-wrap: nowrap; gap: 3px; }
       .btn { padding: 8px 10px; font-size: 13px; min-height: 40px; }
       #btn-prev, #btn-next { flex: 1; }
-      #date-badge { font-size: 11px; padding: 6px 4px; min-width: 0; min-height: 36px; display:flex; align-items:center; justify-content:center; flex:1; white-space: nowrap; }
+      #date-badge { font-size: 11px; padding: 6px 2px; min-width: 0; min-height: 36px; display:flex; align-items:center; justify-content:center; flex:1; white-space: nowrap; }
       #btn-auto { min-height: 40px; padding: 8px 10px; font-size: 13px; }
       .spd-btn { padding: 6px 8px; font-size: 11px; min-height: 36px; }
-      .wbtn { padding: 6px 4px; width: 34px; font-size: 11px; min-height: 36px; }
+      .wbtn { padding: 6px 2px; width: 32px; font-size: 11px; min-height: 36px; }
       #key-hint { display: none; } /* スマホではキーヒント非表示 */
       #win-sel { gap: 3px; flex-shrink: 0; margin-left: 0; }
-      #win-sel.view-sel { width: 108px; }
+      #win-sel.view-sel { width: 102px; }
       #auto-area { gap: 3px; flex: 1; }
       #footer .vdiv { display: none; }
       #footer-badge { font-size: 10px; font-weight: 700; flex-shrink: 0; }
-      .btn.teal { flex-shrink: 0; padding: 8px 8px; font-size: 12px; }
-      #zoom-area { display: flex; gap: 3px; flex-shrink: 0; }
+      .btn.teal { flex-shrink: 0; padding: 8px 6px; font-size: 12px; }
+      #zoom-area { display: flex; gap: 2px; flex-shrink: 0; }
     }
 
     @media (max-width: 800px), (orientation: portrait) {
@@ -1194,6 +1194,7 @@
     <div id="zoom-area">
       <button class="wbtn" id="btn-zoom-in"  onclick="zoomIn()"  title="拡大">&#xFF0B;</button>
       <button class="wbtn" id="btn-zoom-out" onclick="zoomOut()" title="縮小">&#xFF0D;</button>
+      <button class="wbtn" id="btn-zoom-std" onclick="zoomStandard()" title="30本表示の標準倍率">30本</button>
       <button class="wbtn" id="btn-zoom-fit" onclick="zoomFit()" title="ウィンドウサイズにフィット">fit</button>
     </div>
 
@@ -4486,6 +4487,28 @@ function changeCloseLineWidth(delta) {
 /** 現在の winSize にピッタリと入るズームにリセット */
 function zoomFit() {
   updateVisibleRange();
+}
+
+/** 約30本表示の標準倍率にズーム */
+function zoomStandard() {
+  hideAllRangeBoxes();
+  if (!allCandles.length || !chart) return;
+  try {
+    const wrapEl = document.getElementById('chart-wrap');
+    const wrapW = wrapEl ? wrapEl.clientWidth : window.innerWidth;
+    const priceScaleW = window.matchMedia('(max-width: 800px)').matches ? 64 : 72;
+    const spacing = Math.max(MIN_BAR_SPACING, Math.min(MAX_BAR_SPACING, (wrapW - priceScaleW - 20) / 30));
+    currentBarSpacing = spacing;
+
+    const prevSync = syncingBarSpacing;
+    syncingBarSpacing = true;
+    chart.timeScale().applyOptions({ barSpacing: spacing, rightOffset: 0 });
+    lastSyncedWMSpacing = -1;
+    syncingBarSpacing = prevSync;
+    scrollKeepZoom();
+  } catch (_) {
+    syncingBarSpacing = false;
+  }
 }
 
 /* ======================================================
