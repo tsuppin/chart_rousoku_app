@@ -3958,19 +3958,7 @@ function updateVisibleRange() {
     const spacing = Math.max(MIN_BAR_SPACING, (wrapW - priceScaleW - 20) / winSize);
     currentBarSpacing = spacing;
 
-    const timeOptions = {
-      barSpacing: spacing,
-      rightOffset: 0
-};
-    
-    syncingBarSpacing = true;
-    chart?.timeScale().applyOptions(timeOptions);
-
-    scrollKeepZoom();
-
-    requestAnimationFrame(() => {
-      syncingBarSpacing = false;
-    });
+    applyZoomSpacing(spacing);
 
   } catch (_) {
     syncingBarSpacing = false;
@@ -4024,11 +4012,13 @@ function syncPriceScaleWidths() {
 
 /** 日足チャートのろうそく足の大きさと右端の日付位置に合わせて週足・月足を同期 */
 let lastSyncedWMSpacing = -1;
-function syncWMToDailyRange(explicitDailyIdx) {
+function syncWMToDailyRange(explicitDailyIdx, explicitSpacing) {
   if (!chart || !allCandles.length) return;
   try {
     syncPriceScaleWidths();
-    const sp = chart.timeScale().options().barSpacing || currentBarSpacing;
+    const sp = explicitSpacing !== undefined
+      ? explicitSpacing
+      : (chart.timeScale().options().barSpacing || currentBarSpacing);
     const needApplySpacing = Math.abs(sp - lastSyncedWMSpacing) > 0.001;
     if (needApplySpacing) lastSyncedWMSpacing = sp;
 
@@ -4063,14 +4053,32 @@ function syncWMToDailyRange(explicitDailyIdx) {
   } catch (_) {}
 }
 
+/** 指定した barSpacing を日足・週足・月足すべてに即時適用し、現在位置へ同期 */
+function applyZoomSpacing(spacing) {
+  currentBarSpacing = spacing;
+  const prevSync = syncingBarSpacing;
+  syncingBarSpacing = true;
+  chart?.timeScale().applyOptions({ barSpacing: spacing, rightOffset: 0 });
+  lastSyncedWMSpacing = -1;
+  syncingBarSpacing = prevSync;
+
+  scrollKeepZoom(spacing);
+  requestAnimationFrame(() => {
+    if (Math.abs(currentBarSpacing - spacing) < 0.001) {
+      lastSyncedWMSpacing = -1;
+      syncWMToDailyRange(cursor, spacing);
+    }
+  });
+}
+
 /** ズームを保持したまま現在の注目バー(cursor)を画面右側基準にスクロール（週足・月足も同期） */
-function scrollKeepZoom() {
+function scrollKeepZoom(explicitSpacing) {
   const prevSync = syncingBarSpacing;
   syncingBarSpacing = true;
   try {
     const maxD = Math.min(Math.max(cursor, maxCursor), allCandles.length - 1);
     chart.timeScale().scrollToPosition(3 - (maxD - cursor), false);
-    syncWMToDailyRange(cursor);
+    syncWMToDailyRange(cursor, explicitSpacing);
   } catch (_) {}
   requestAnimationFrame(() => { syncingBarSpacing = prevSync; });
 }
@@ -4498,14 +4506,7 @@ function zoomStandard() {
     const wrapW = wrapEl ? wrapEl.clientWidth : window.innerWidth;
     const priceScaleW = window.matchMedia('(max-width: 800px)').matches ? 64 : 72;
     const spacing = Math.max(MIN_BAR_SPACING, Math.min(MAX_BAR_SPACING, (wrapW - priceScaleW - 20) / 30));
-    currentBarSpacing = spacing;
-
-    const prevSync = syncingBarSpacing;
-    syncingBarSpacing = true;
-    chart.timeScale().applyOptions({ barSpacing: spacing, rightOffset: 0 });
-    lastSyncedWMSpacing = -1;
-    syncingBarSpacing = prevSync;
-    scrollKeepZoom();
+    applyZoomSpacing(spacing);
   } catch (_) {
     syncingBarSpacing = false;
   }
