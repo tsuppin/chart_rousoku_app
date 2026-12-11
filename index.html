@@ -2034,13 +2034,15 @@ function createFineGridPrimitive(getSeriesList, mode) {
 }
 
 /** 売買したローソク足の上に建玉数（売-買）を常時描画するプリミティブ */
-function createTradeLabelPrimitive(getLabelMap, getSeries) {
+function createTradeLabelPrimitive(getLabelMap, getSeries, getVisibility) {
   let chartInst = null;
   let reqUpdate = null;
 
   const renderer = {
     draw(target) {
       if (!chartInst) return;
+      const vis = getVisibility ? getVisibility() : { showPos: true, showPnl: true };
+      if (!vis.showPos && !vis.showPnl) return;
       const labelMap = getLabelMap();
       const series = getSeries();
       if (!labelMap || !labelMap.size || !series) return;
@@ -2073,21 +2075,27 @@ function createTradeLabelPrimitive(getLabelMap, getSeries) {
           const item = labelMap.get(toDateStr(d.time));
           if (!item) continue;
 
+          const drawPos = vis.showPos && !!item.text;
+          const drawPnl = vis.showPnl && !!item.closeText;
+          if (!drawPos && !drawPnl) continue;
+
           const x = ts.logicalToCoordinate(i);
           const yHigh = series.priceToCoordinate(d.high);
           if (x === null || yHigh === null) continue;
           if (x < -30 || x > paneW + 30) continue;
 
           const drawX = Math.round(x * horizontalPixelRatio);
-          const minTop = item.closeText ? 27 : 14;
+          const minTop = (drawPos && drawPnl) ? 27 : 14;
           const drawY = Math.round(Math.max(minTop, yHigh - 5) * verticalPixelRatio);
-          ctx.font = `700 ${fontPx}px 'Roboto Mono', monospace`;
-          ctx.strokeText(item.text, drawX, drawY);
-          ctx.fillStyle = item.color;
-          ctx.fillText(item.text, drawX, drawY);
+          if (drawPos) {
+            ctx.font = `700 ${fontPx}px 'Roboto Mono', monospace`;
+            ctx.strokeText(item.text, drawX, drawY);
+            ctx.fillStyle = item.color;
+            ctx.fillText(item.text, drawX, drawY);
+          }
 
-          if (item.closeText) {
-            const pnlY = drawY - lineStep;
+          if (drawPnl) {
+            const pnlY = drawPos ? (drawY - lineStep) : drawY;
             ctx.font = `700 ${pnlFontPx}px 'Roboto Mono', 'Noto Sans JP', sans-serif`;
             ctx.strokeText(item.closeText, drawX, pnlY);
             ctx.fillStyle = item.closeColor || '#d1d4dc';
@@ -2191,6 +2199,31 @@ const SIGN_GROUPS = [
   },
 ];
 
+const TRADE_LABEL_ITEMS = [
+  { key: 'dailyPos',   label: '日足 0-1',         desc: '建玉数 (売-買)',   color: '#d1d4dc' },
+  { key: 'dailyPnl',   label: '日足 124円(1.0%)', desc: '決済損益・損益率', color: '#f23645' },
+  { key: 'weeklyPos',  label: '週足 0-1',         desc: '建玉数 (売-買)',   color: '#d1d4dc' },
+  { key: 'monthlyPos', label: '月足 0-1',         desc: '建玉数 (売-買)',   color: '#d1d4dc' },
+];
+
+const tradeLabelPrefs = (() => {
+  const prefs = {};
+  let saved = null;
+  try { saved = JSON.parse(localStorage.getItem('tradeLabelPrefs') || 'null'); } catch (_) {}
+  for (const it of TRADE_LABEL_ITEMS) {
+    prefs[it.key] = (saved && typeof saved[it.key] === 'boolean') ? saved[it.key] : true;
+  }
+  return prefs;
+})();
+
+function isTradeLabelEnabled(key) {
+  return tradeLabelPrefs[key] !== false;
+}
+
+function saveTradeLabelPrefs() {
+  try { localStorage.setItem('tradeLabelPrefs', JSON.stringify(tradeLabelPrefs)); } catch (_) {}
+}
+
 const signLabelPrefs = (() => {
   const prefs = {};
   const legacyAll = localStorage.getItem('signVisible') !== 'false';
@@ -2251,6 +2284,26 @@ function renderSignModal() {
   const list = document.getElementById('sign-list');
   if (!list) return;
   let html = '';
+
+  const tradeAllOn = TRADE_LABEL_ITEMS.every(it => isTradeLabelEnabled(it.key));
+  html += `<div style="display:flex; justify-content:space-between; align-items:center; margin:4px 0 3px; padding:0 2px;">
+    <span style="font-size:11px; font-weight:700; color:var(--dim);">0. 建玉・損益表示</span>
+    <button class="disp-tog sign-grp-tog ${tradeAllOn ? '' : 'off'}" onclick="toggleTradeLabelGroup()">${tradeAllOn ? '全ON' : '全OFF'}</button>
+  </div>`;
+  for (const item of TRADE_LABEL_ITEMS) {
+    const on = isTradeLabelEnabled(item.key);
+    html += `<div class="disp-row">
+      <div class="disp-row-left">
+        <span class="disp-chip" style="background:${item.color}; height:10px; width:4px;"></span>
+        <span class="disp-name" style="color:${item.color}; font-family:'Roboto Mono','Noto Sans JP',sans-serif; white-space:nowrap; flex-shrink:0;">${item.label}</span>
+        <span style="font-size:11px; color:var(--dim); overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${item.desc}</span>
+      </div>
+      <div class="disp-row-right">
+        <button class="disp-tog ${on ? '' : 'off'}" onclick="toggleTradeLabelPref('${item.key}')">${on ? '表示' : '非表示'}</button>
+      </div>
+    </div>`;
+  }
+
   for (const g of SIGN_GROUPS) {
     const groupAllOn = g.items.every(it => isSignLabelEnabled(it.label));
     html += `<div style="display:flex; justify-content:space-between; align-items:center; margin:8px 0 3px; padding:0 2px;">
@@ -2303,13 +2356,34 @@ function toggleSignGroup(groupId) {
   refreshSignLabels();
 }
 
+function toggleTradeLabelPref(key) {
+  tradeLabelPrefs[key] = !isTradeLabelEnabled(key);
+  saveTradeLabelPrefs();
+  renderSignModal();
+  refreshTradeLabels();
+  refreshSignLabels();
+}
+
+function toggleTradeLabelGroup() {
+  const next = !TRADE_LABEL_ITEMS.every(it => isTradeLabelEnabled(it.key));
+  for (const it of TRADE_LABEL_ITEMS) tradeLabelPrefs[it.key] = next;
+  saveTradeLabelPrefs();
+  renderSignModal();
+  refreshTradeLabels();
+  refreshSignLabels();
+}
+
 function setAllSignLabels(enabled) {
+  const next = !!enabled;
+  for (const it of TRADE_LABEL_ITEMS) tradeLabelPrefs[it.key] = next;
+  saveTradeLabelPrefs();
   for (const g of SIGN_GROUPS) {
-    for (const it of g.items) signLabelPrefs[it.label] = !!enabled;
+    for (const it of g.items) signLabelPrefs[it.label] = next;
   }
   saveSignLabelPrefs();
   updateSignToggleBtn();
   renderSignModal();
+  refreshTradeLabels();
   refreshSignLabels();
 }
 
@@ -2739,7 +2813,9 @@ function createSignLabelPrimitive(getSeries) {
 
             const drawX = Math.round(x * horizontalPixelRatio);
             const tradeItem = tradeLabelsDaily.get(toDateStr(d.time));
-            const aboveOffset = tradeItem ? (tradeItem.closeText ? 32 : 19) : 5;
+            const hasVisiblePos = !!(tradeItem && isTradeLabelEnabled('dailyPos'));
+            const hasVisiblePnl = !!(tradeItem && tradeItem.closeText && isTradeLabelEnabled('dailyPnl'));
+            const aboveOffset = (hasVisiblePos && hasVisiblePnl) ? 32 : ((hasVisiblePos || hasVisiblePnl) ? 19 : 5);
             const isCur = (i === cursor);
 
             const aboveList = signs.filter(s => s.pos === 'above');
@@ -3376,9 +3452,21 @@ function initChart() {
   ));
 
   // --- 売買建玉ラベル (ローソク足上部 zOrder: 'top') ---
-  candleSeries.attachPrimitive(createTradeLabelPrimitive(() => tradeLabelsDaily, () => candleSeries));
-  candleSeriesW.attachPrimitive(createTradeLabelPrimitive(() => tradeLabelsWeekly, () => candleSeriesW));
-  candleSeriesM.attachPrimitive(createTradeLabelPrimitive(() => tradeLabelsMonthly, () => candleSeriesM));
+  candleSeries.attachPrimitive(createTradeLabelPrimitive(
+    () => tradeLabelsDaily,
+    () => candleSeries,
+    () => ({ showPos: isTradeLabelEnabled('dailyPos'), showPnl: isTradeLabelEnabled('dailyPnl') })
+  ));
+  candleSeriesW.attachPrimitive(createTradeLabelPrimitive(
+    () => tradeLabelsWeekly,
+    () => candleSeriesW,
+    () => ({ showPos: isTradeLabelEnabled('weeklyPos'), showPnl: false })
+  ));
+  candleSeriesM.attachPrimitive(createTradeLabelPrimitive(
+    () => tradeLabelsMonthly,
+    () => candleSeriesM,
+    () => ({ showPos: isTradeLabelEnabled('monthlyPos'), showPnl: false })
+  ));
 
   // --- トレードサインラベル (日足ローソク足上下 zOrder: 'top') ---
   candleSeries.attachPrimitive(createSignLabelPrimitive(() => candleSeries));
