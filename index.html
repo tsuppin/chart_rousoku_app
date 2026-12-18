@@ -3891,10 +3891,10 @@ async function switchStock(code) {
 /* ======================================================
    チャートデータ更新（全更新 / 1日進む差分 / 1日戻る差分）
 ====================================================== */
-function refreshChart() {
+function refreshChart(customEnd) {
   hideAllRangeBoxes();
   if (!allCandles.length) return;
-  const renderEnd = Math.max(cursor, maxCursor);
+  const renderEnd = customEnd !== undefined ? customEnd : Math.max(cursor, maxCursor);
   
   const slicedD = allCandles.slice(0, renderEnd + 1);
   candleSeries.setData(slicedD);
@@ -3934,7 +3934,7 @@ function refreshChart() {
 /** 1日進む際のO(1)差分更新 */
 function stepForwardChart() {
   if (!allCandles.length || cursor !== lastRenderedCursor + 1 || !curWeekly.length || !curMonthly.length) {
-    refreshChart();
+    refreshChart(cursor);
     return;
   }
   hideAllRangeBoxes();
@@ -3988,7 +3988,7 @@ function stepForwardChart() {
 /** 1日戻る際の高速更新（同一週・同一月内なら週足・月足は末尾バーのみ update） */
 function stepBackwardChart() {
   if (!allCandles.length || cursor !== lastRenderedCursor - 1 || !curWeekly.length || !curMonthly.length) {
-    refreshChart();
+    refreshChart(cursor);
     return;
   }
   hideAllRangeBoxes();
@@ -4196,12 +4196,11 @@ function scrollKeepZoom(explicitSpacing) {
   const prevSync = syncingBarSpacing;
   syncingBarSpacing = true;
   try {
-    const maxD = Math.min(Math.max(cursor, maxCursor), allCandles.length - 1);
+    const maxD = Math.min(Math.max(cursor, lastRenderedCursor), allCandles.length - 1);
     const ts = chart.timeScale();
     ts.scrollToPosition(3 - (maxD - cursor), false);
     userPannedChart = false;
-    const actual = ts.getVisibleLogicalRange();
-    syncWMToDailyRange(cursor, explicitSpacing, actual ? (actual.to - cursor) : 3);
+    syncWMToDailyRange(cursor, explicitSpacing, 3);
   } catch (_) {}
   requestAnimationFrame(() => { syncingBarSpacing = prevSync; });
 }
@@ -4262,28 +4261,7 @@ function recordNavView() {
 }
 /** 現在のズーム幅を保ったまま、1本分（delta = +1 / -1）チャートをスライドさせる（週足・月足も同期） */
 function shiftChartByStep(delta) {
-  const prevSync = syncingBarSpacing;
-  syncingBarSpacing = true;
-  try {
-    const ts = chart.timeScale();
-    const r = ts.getVisibleLogicalRange();
-    if (!r) { scrollKeepZoom(); return; }
-    const span = r.to - r.from;
-    let newTo = r.to + delta;
-    // 注目バーが右端で見切れないよう最低 1.2 本分の余白を確保
-    if (newTo < cursor + 1.2) newTo = cursor + 1.2;
-    // 右側に余白が空きすぎないよう調整
-    const maxD = Math.min(Math.max(cursor, maxCursor), allCandles.length - 1);
-    if (cursor === maxD && newTo > maxD + 3) newTo = maxD + 3;
-    else if (newTo > cursor + 4) newTo = cursor + 3;
-    const newFrom = newTo - span;
-    ts.setVisibleLogicalRange({ from: newFrom, to: newTo });
-    syncWMToDailyRange(cursor, undefined, newTo - cursor);
-  } catch (_) {
-    scrollKeepZoom();
-  } finally {
-    requestAnimationFrame(() => { syncingBarSpacing = prevSync; });
-  }
+  scrollKeepZoom();
 }
 /** スワイプ/ホイールで表示位置を動かしていた場合のみ、画面右端に見えているローソク足を注目バー(cursor)にする */
 function syncCursorToVisibleView() {
@@ -4316,7 +4294,8 @@ function goNext() {
     // すでに表示済みの期間を進む場合も、翌日寄付注文・期日決済を処理してチャートとクロスヘアを更新
     executePending(cursor);
     settleExpiredLots(cursor);
-    shiftChartByStep(1);
+    stepForwardChart();
+    scrollKeepZoom();
     if (cursor === maxCursor) {
       clearCursorCrosshair();
     } else {
@@ -4351,7 +4330,8 @@ function goPrev() {
   if (!allCandles.length || cursor <= 0) return;
   const prevCursor = cursor;
   cursor--;
-  shiftChartByStep(-1);
+  stepBackwardChart();
+  scrollKeepZoom();
   setCursorCrosshair(cursor);
   lastCrosshairKey = 'cursor_' + cursor;
   showBarInfo(cursor);
