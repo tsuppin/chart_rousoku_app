@@ -128,7 +128,7 @@
     @media (max-width:600px) {
       #stock-selector { gap: 3px; }
       #category-select { max-width: 62px; padding: 4px 2px; font-size: 11px; }
-      #stock-search { width: 52px; padding: 4px 4px; font-size: 11px; }
+      #stock-search { width: 56px; padding: 4px 4px; font-size: 12px; min-height: 30px; }
       #stock-select { max-width: 96px; padding: 4px 2px; font-size: 11px; }
     }
 
@@ -1010,7 +1010,7 @@
       <option value="commodity">コモディティ</option>
       <option value="crypto">仮想通貨</option>
     </select>
-    <input id="stock-search" type="text" placeholder="コード/名前" oninput="filterStocks(this.value)">
+    <input id="stock-search" type="text" placeholder="検索" oninput="filterStocks(this.value)">
     <select id="stock-select" onchange="switchStock(this.value)"></select>
   </div>
   </div>
