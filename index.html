@@ -2795,8 +2795,11 @@ function createSignLabelPrimitive(getSeries) {
           ctx.lineWidth = Math.max(2, Math.round(3 * horizontalPixelRatio));
           ctx.strokeStyle = 'rgba(15, 17, 23, 0.92)';
 
-          let lastAboveRight = -Infinity;
-          let lastBelowRight = -Infinity;
+          const LV = 4; // 重なり回避の段数
+          const lastAboveRight = new Array(LV).fill(-Infinity);
+          const lastBelowRight = new Array(LV).fill(-Infinity);
+          const barSp = ts.options().barSpacing || 10;
+          const compact = barSp < 9; // ローソクが細い時は印(ドット)表示
           const gapPx = Math.round(4 * horizontalPixelRatio);
 
           for (let i = from; i <= to; i++) {
@@ -2824,34 +2827,60 @@ function createSignLabelPrimitive(getSeries) {
             if (aboveList.length) {
               const maxW = Math.max(...aboveList.map(s => ctx.measureText(s.label).width));
               const leftEdge = drawX - maxW / 2;
-              if (isCur || leftEdge >= lastAboveRight + gapPx) {
-                ctx.textBaseline = 'bottom';
-                const baseY = Math.round(Math.max(14, yHigh - aboveOffset) * verticalPixelRatio);
+              if (compact && !isCur) {
+                const rr = Math.max(2, Math.round(2.5 * horizontalPixelRatio));
+                const by = Math.round(Math.max(8, yHigh - 6) * verticalPixelRatio);
                 for (let k = 0; k < aboveList.length; k++) {
-                  const s = aboveList[k];
-                  const dy = Math.max(Math.round(12 * verticalPixelRatio), baseY - k * lineStep);
-                  ctx.strokeText(s.label, drawX, dy);
-                  ctx.fillStyle = s.color;
-                  ctx.fillText(s.label, drawX, dy);
+                  ctx.fillStyle = aboveList[k].color;
+                  ctx.beginPath();
+                  ctx.arc(drawX, by - k * rr * 3, rr, 0, Math.PI * 2);
+                  ctx.fill();
                 }
-                lastAboveRight = drawX + maxW / 2;
+              } else {
+                let lv = isCur ? 0 : -1;
+                if (lv < 0) for (let L = 0; L < LV; L++) { if (leftEdge >= lastAboveRight[L] + gapPx) { lv = L; break; } }
+                if (lv >= 0) {
+                  ctx.textBaseline = 'bottom';
+                  const baseY = Math.round(Math.max(14, yHigh - aboveOffset) * verticalPixelRatio) - lv * aboveList.length * lineStep;
+                  for (let k = 0; k < aboveList.length; k++) {
+                    const s = aboveList[k];
+                    const dy = Math.max(Math.round(12 * verticalPixelRatio), baseY - k * lineStep);
+                    ctx.strokeText(s.label, drawX, dy);
+                    ctx.fillStyle = s.color;
+                    ctx.fillText(s.label, drawX, dy);
+                  }
+                  lastAboveRight[lv] = drawX + maxW / 2;
+                }
               }
             }
 
             if (belowList.length) {
               const maxW = Math.max(...belowList.map(s => ctx.measureText(s.label).width));
               const leftEdge = drawX - maxW / 2;
-              if (isCur || leftEdge >= lastBelowRight + gapPx) {
-                ctx.textBaseline = 'top';
-                const baseY = Math.round(Math.min(paneH - 16, yLow + 5) * verticalPixelRatio);
+              if (compact && !isCur) {
+                const rr = Math.max(2, Math.round(2.5 * horizontalPixelRatio));
+                const by = Math.round(Math.min(paneH - 8, yLow + 6) * verticalPixelRatio);
                 for (let k = 0; k < belowList.length; k++) {
-                  const s = belowList[k];
-                  const dy = Math.min(Math.round((paneH - 12) * verticalPixelRatio), baseY + k * lineStep);
-                  ctx.strokeText(s.label, drawX, dy);
-                  ctx.fillStyle = s.color;
-                  ctx.fillText(s.label, drawX, dy);
+                  ctx.fillStyle = belowList[k].color;
+                  ctx.beginPath();
+                  ctx.arc(drawX, by + k * rr * 3, rr, 0, Math.PI * 2);
+                  ctx.fill();
                 }
-                lastBelowRight = drawX + maxW / 2;
+              } else {
+                let lv = isCur ? 0 : -1;
+                if (lv < 0) for (let L = 0; L < LV; L++) { if (leftEdge >= lastBelowRight[L] + gapPx) { lv = L; break; } }
+                if (lv >= 0) {
+                  ctx.textBaseline = 'top';
+                  const baseY = Math.round(Math.min(paneH - 16, yLow + 5) * verticalPixelRatio) + lv * belowList.length * lineStep;
+                  for (let k = 0; k < belowList.length; k++) {
+                    const s = belowList[k];
+                    const dy = Math.min(Math.round((paneH - 12) * verticalPixelRatio), baseY + k * lineStep);
+                    ctx.strokeText(s.label, drawX, dy);
+                    ctx.fillStyle = s.color;
+                    ctx.fillText(s.label, drawX, dy);
+                  }
+                  lastBelowRight[lv] = drawX + maxW / 2;
+                }
               }
             }
           }
