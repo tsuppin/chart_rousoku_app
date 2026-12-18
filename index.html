@@ -4215,12 +4215,26 @@ function clearCursorCrosshair() {
 }
 
 /** スワイプ/ドラッグで表示位置を動かしていた場合、画面右端に見えているローソク足を注目バー(cursor)にする */
+let lastNavViewTo = null;
+function recordNavView() {
+  try { const r = chart.timeScale().getVisibleLogicalRange(); lastNavViewTo = r ? r.to : null; } catch (_) { lastNavViewTo = null; }
+}
+/** 注目バーが表示範囲内ならスクロールせず（ローソクを動かさず）、範囲外のときだけ追従する */
+function scrollIfCursorOffscreen() {
+  try {
+    const r = chart.timeScale().getVisibleLogicalRange();
+    if (r && cursor >= r.from + 1 && cursor <= r.to - 2) return;
+  } catch (_) {}
+  scrollKeepZoom();
+}
 function syncCursorToVisibleView() {
   if (!chart || !allCandles.length) return;
   try {
     const r = chart.timeScale().getVisibleLogicalRange();
     if (!r) return;
     const maxD = Math.min(Math.max(cursor, maxCursor), allCandles.length - 1);
+    // 前回のボタン操作後から表示位置が変わっていない（=ユーザーが動かしていない）なら cursor を維持
+    if (lastNavViewTo !== null && Math.abs(r.to - lastNavViewTo) < 0.5) return;
     const viewIdx = Math.max(0, Math.min(maxD, Math.round(r.to - 3)));
     if (viewIdx !== cursor) cursor = viewIdx;
   } catch (_) {}
@@ -4243,7 +4257,7 @@ function goNext() {
     // すでに表示済みの期間を進む場合も、翌日寄付注文・期日決済を処理してクロスヘアを更新
     executePending(cursor);
     settleExpiredLots(cursor);
-    scrollKeepZoom();
+    scrollIfCursorOffscreen();
     if (cursor === maxCursor) {
       clearCursorCrosshair();
     } else {
@@ -4253,6 +4267,8 @@ function goNext() {
   lastCrosshairKey = 'cursor_' + cursor;
   showBarInfo(cursor);
   refreshCursorSignLabels(prevCursor);
+  recordNavView();
+  { const cc = cursor; requestAnimationFrame(() => { if (cursor === cc && cc < maxCursor) { setCursorCrosshair(cc); } }); }
   if (signVisible) {
     const signs = evalBarSigns(cursor);
     if (signs.length) {
@@ -4267,11 +4283,13 @@ function goPrev() {
   if (!allCandles.length || cursor <= 0) return;
   const prevCursor = cursor;
   cursor--;
-  scrollKeepZoom();
+  scrollIfCursorOffscreen();
   setCursorCrosshair(cursor);
   lastCrosshairKey = 'cursor_' + cursor;
   showBarInfo(cursor);
   refreshCursorSignLabels(prevCursor);
+  recordNavView();
+  { const cc = cursor; requestAnimationFrame(() => { if (cursor === cc && cc < maxCursor) { setCursorCrosshair(cc); } }); }
 }
 
 /** 最新バーへジャンプ */
