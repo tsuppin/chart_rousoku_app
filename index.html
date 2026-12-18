@@ -3438,7 +3438,15 @@ function initChart() {
   compactTimeScale(chartM);
 
   // 日足の表示期間（スクロール・ズーム）を週足・月足へ同期
+  // ユーザーが日足チャートを触った(スワイプ/ドラッグ/ホイール)ことを検知（慣性スクロール分も含め操作後1.5秒）
+  (function () {
+    const el = document.getElementById('chart-daily');
+    const mark = () => { userPanActive = true; userPanLastTs = performance.now(); };
+    ['pointerdown', 'touchstart', 'touchmove', 'wheel', 'mousedown'].forEach(ev => el.addEventListener(ev, mark, { passive: true, capture: true }));
+    ['pointerup', 'touchend', 'mouseup'].forEach(ev => el.addEventListener(ev, () => { userPanLastTs = performance.now(); }, { passive: true, capture: true }));
+  })();
   chart.timeScale().subscribeVisibleLogicalRangeChange(() => {
+    if (performance.now() - userPanLastTs < 1500 && userPanActive) userPanDirty = true;
     if (syncingBarSpacing) return;
     const sp = chart.timeScale().options().barSpacing;
     if (sp) currentBarSpacing = Math.max(MIN_BAR_SPACING, Math.min(MAX_BAR_SPACING, sp));
@@ -4244,10 +4252,8 @@ function clearCursorCrosshair() {
 }
 
 /** スワイプ/ドラッグで表示位置を動かしていた場合、画面右端に見えているローソク足を注目バー(cursor)にする */
-let lastNavViewTo = null;
-function recordNavView() {
-  try { const r = chart.timeScale().getVisibleLogicalRange(); lastNavViewTo = r ? r.to : null; } catch (_) { lastNavViewTo = null; }
-}
+let userPanActive = false, userPanDirty = false, userPanLastTs = -1e9;
+function recordNavView() { userPanActive = false; userPanDirty = false; }
 /** 注目バーが表示範囲内ならスクロールせず（ローソクを動かさず）、範囲外のときだけ追従する */
 function scrollIfCursorOffscreen() {
   try {
@@ -4262,8 +4268,9 @@ function syncCursorToVisibleView() {
     const r = chart.timeScale().getVisibleLogicalRange();
     if (!r) return;
     const maxD = Math.min(Math.max(cursor, maxCursor), allCandles.length - 1);
-    // 前回のボタン操作後から表示位置が変わっていない（=ユーザーが動かしていない）なら cursor を維持
-    if (lastNavViewTo !== null && Math.abs(r.to - lastNavViewTo) < 0.5) return;
+    // ユーザーがチャートを動かしていない場合は cursor を維持（連続押下で1本ずつ進める）
+    if (!userPanDirty) return;
+    userPanDirty = false; userPanActive = false;
     const viewIdx = Math.max(0, Math.min(maxD, Math.round(r.to - 3)));
     if (viewIdx !== cursor) cursor = viewIdx;
   } catch (_) {}
