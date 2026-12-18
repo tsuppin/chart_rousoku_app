@@ -4214,8 +4214,21 @@ function clearCursorCrosshair() {
   } catch (_) {}
 }
 
+/** スワイプ/ドラッグで表示位置を動かしていた場合、画面右端に見えているローソク足を注目バー(cursor)にする */
+function syncCursorToVisibleView() {
+  if (!chart || !allCandles.length) return;
+  try {
+    const r = chart.timeScale().getVisibleLogicalRange();
+    if (!r) return;
+    const maxD = Math.min(Math.max(cursor, maxCursor), allCandles.length - 1);
+    const viewIdx = Math.max(0, Math.min(maxD, Math.round(r.to - 3)));
+    if (viewIdx !== cursor) cursor = viewIdx;
+  } catch (_) {}
+}
+
 /** 1日進む（高速: update()を使用、ズーム保持） */
 function goNext() {
+  syncCursorToVisibleView();
   if (!allCandles.length || cursor >= allCandles.length - 1) return;
   const prevCursor = cursor;
   cursor++;
@@ -4250,6 +4263,7 @@ function goNext() {
 
 /** 1日戻る（これまでに表示されたチャートを残したまま、注目バーを1日左へ移動） */
 function goPrev() {
+  syncCursorToVisibleView();
   if (!allCandles.length || cursor <= 0) return;
   const prevCursor = cursor;
   cursor--;
