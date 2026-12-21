@@ -3175,6 +3175,7 @@ function setupRangeSelect(containerId, getChart, getSeries) {
     if (gestureMode === 'range') {
       ev.preventDefault();
       ev.stopPropagation();
+      hideTradeTip();
       lastX = touchX(ev);
       update(lastX);
       return;
@@ -3183,6 +3184,7 @@ function setupRangeSelect(containerId, getChart, getSeries) {
     if (gestureMode === 'hzoom') {
       ev.preventDefault();
       ev.stopPropagation();
+      hideTradeTip();
       const stepDx = t0.clientX - prevX;
       prevX = t0.clientX;
       if (Math.abs(stepDx) > 0.2) {
@@ -3196,6 +3198,7 @@ function setupRangeSelect(containerId, getChart, getSeries) {
         clearTimeout(tTimer);
         tTimer = null;
         hideAllRangeBoxes();
+        hideTradeTip();
         if (Math.abs(dy) > Math.abs(dx) * 1.35) {
           // 上下スワイプ → チャート拡大縮小
           gestureMode = 'vzoom';
@@ -3208,10 +3211,14 @@ function setupRangeSelect(containerId, getChart, getSeries) {
       }
     }
 
-    if (gestureMode === 'scroll' && el.id === 'chart-daily') { userPannedChart = true; }
+    if (gestureMode === 'scroll') {
+      hideTradeTip();
+      if (el.id === 'chart-daily') userPannedChart = true;
+    }
     if (gestureMode === 'vzoom') {
       ev.preventDefault();
       ev.stopPropagation();
+      hideTradeTip();
       const stepDy = prevY - t0.clientY; // 上スワイプ(+)で拡大、下スワイプ(-)で縮小
       prevY = t0.clientY;
       if (Math.abs(stepDy) > 0.2) {
@@ -3240,6 +3247,9 @@ function setupRangeSelect(containerId, getChart, getSeries) {
       rangeSelecting = true;
       setTimeout(() => { rangeSelecting = false; }, 50);
     }
+    if (gestureMode !== null) {
+      lastSwipeEndTime = Date.now();
+    }
     gestureMode = null;
     startX = null;
     lastX = null;
@@ -3248,11 +3258,12 @@ function setupRangeSelect(containerId, getChart, getSeries) {
   el.addEventListener('touchcancel', touchEnd, { capture: true, passive: true });
   // 長押し時のコンテキストメニュー/選択を抑止
   el.addEventListener('contextmenu', (ev) => { if (gestureMode === 'range') ev.preventDefault(); });
-  el.addEventListener('wheel', (ev) => { hideAllRangeBoxes(); if (el.id === 'chart-daily' && !ev.ctrlKey && Math.abs(ev.deltaX) > 0) userPannedChart = true; }, { passive: true });
+  el.addEventListener('wheel', (ev) => { hideAllRangeBoxes(); hideTradeTip(); if (el.id === 'chart-daily' && !ev.ctrlKey && Math.abs(ev.deltaX) > 0) userPannedChart = true; }, { passive: true });
   el.addEventListener('mousedown', (e) => {
     if (Date.now() - lastRangeTouchTime < 500) return;
     if (e.button !== 0) return;
     hideAllRangeBoxes();
+    hideTradeTip();
     const r = el.getBoundingClientRect();
     if (e.clientX - r.left > getChart().timeScale().width()) return; // 価格軸上は除外
     if (e.clientY - r.top > r.height - 26) return;                   // 時間軸上は除外
@@ -3275,6 +3286,7 @@ function setupRangeSelect(containerId, getChart, getSeries) {
    売買したローソク足: ホバー(PC)/タップ(スマホ)で株数・株価を表示
 ====================================================== */
 let tradeTipTimer = null;
+let lastSwipeEndTime = 0;
 function tradesForBar(source, timeStr) {
   const key = (t) => {
     const s = toDateStr(t);
@@ -3290,9 +3302,29 @@ function hideTradeTip() {
   const el = document.getElementById('trade-tip');
   if (el) el.style.display = 'none';
 }
-function showTradeTip(source, param, containerId, autoHide) {
+function showTradeTip(source, param, containerId, seriesGetter, autoHide) {
   const tip = document.getElementById('trade-tip');
-  if (!param || !param.time || !param.point) { hideTradeTip(); return; }
+  if (!tip || !param || !param.time || !param.point) { hideTradeTip(); return; }
+  // ローソク足（または終値ライン）にカーソル/タップが合っているか判定
+  const cSeries = seriesGetter ? seriesGetter() : null;
+  const lSeries = source === 'daily' ? closeSeries : (source === 'weekly' ? closeSeriesW : closeSeriesM);
+  const activeSeries = (!candleVisible && closeVisible && lSeries) ? lSeries : cSeries;
+  if (activeSeries && param.seriesData) {
+    const bar = param.seriesData.get(activeSeries);
+    if (!bar) { hideTradeTip(); return; }
+    const pad = autoHide ? 18 : 8;
+    if (bar.high != null && bar.low != null) {
+      const yHigh = activeSeries.priceToCoordinate(bar.high);
+      const yLow  = activeSeries.priceToCoordinate(bar.low);
+      if (yHigh == null || yLow == null) { hideTradeTip(); return; }
+      const yMin = Math.min(yHigh, yLow) - pad;
+      const yMax = Math.max(yHigh, yLow) + pad;
+      if (param.point.y < yMin || param.point.y > yMax) { hideTradeTip(); return; }
+    } else if (bar.value != null) {
+      const yVal = activeSeries.priceToCoordinate(bar.value);
+      if (yVal == null || Math.abs(param.point.y - yVal) > pad + 4) { hideTradeTip(); return; }
+    }
+  }
   const timeStr = toDateStr(param.time);
   const trades = tradesForBar(source, timeStr);
   if (!trades.length) { hideTradeTip(); return; }
@@ -3320,21 +3352,65 @@ function setupTradeTip() {
   tip.id = 'trade-tip';
   document.body.appendChild(tip);
   const touchOnly = window.matchMedia('(hover: none)').matches;
+  let activeHoverId = null;
+  let isMouseDown = false;
+  window.addEventListener('mouseup', () => { isMouseDown = false; });
+  window.addEventListener('blur', () => {
+    isMouseDown = false;
+    activeHoverId = null;
+    hideTradeTip();
+  });
+
   const defs = [
-    ['daily',   () => chart,  'chart-daily'],
-    ['weekly',  () => chartW, 'chart-weekly'],
-    ['monthly', () => chartM, 'chart-monthly'],
+    ['daily',   () => chart,  () => candleSeries,  'chart-daily'],
+    ['weekly',  () => chartW, () => candleSeriesW, 'chart-weekly'],
+    ['monthly', () => chartM, () => candleSeriesM, 'chart-monthly'],
   ];
-  for (const [src, getC, id] of defs) {
+  for (const [src, getC, getS, id] of defs) {
+    const el = document.getElementById(id);
+    if (el) {
+      el.addEventListener('mousemove', (e) => {
+        if (e.sourceCapabilities && e.sourceCapabilities.firesTouchEvents) return;
+        if (Date.now() - lastRangeTouchTime < 700) return;
+        activeHoverId = id;
+      }, { passive: true });
+      el.addEventListener('mouseleave', () => {
+        if (activeHoverId === id) activeHoverId = null;
+        hideTradeTip();
+      });
+      el.addEventListener('mousedown', (e) => {
+        if (Date.now() - lastRangeTouchTime < 700) return;
+        if (e.button === 0) {
+          isMouseDown = true;
+          hideTradeTip();
+        }
+      });
+      el.addEventListener('touchstart', () => {
+        activeHoverId = null;
+        hideTradeTip();
+      }, { passive: true });
+    }
     getC().subscribeCrosshairMove(param => {
-      if (touchOnly) return;                 // スマホはタップで表示
-      if (rangeSelecting) { hideTradeTip(); return; }
-      showTradeTip(src, param, id, false);
+      if (touchOnly || isTouchInteracting || pinchActive || rangeSelecting || isMouseDown) {
+        hideTradeTip();
+        return;
+      }
+      if (Date.now() - lastRangeTouchTime < 700) {
+        hideTradeTip();
+        return;
+      }
+      if (!param || !param.sourceEvent || activeHoverId !== id) {
+        hideTradeTip();
+        return;
+      }
+      showTradeTip(src, param, id, getS, false);
     });
     getC().subscribeClick(param => {
-      if (!touchOnly) return;
-      if (rangeSelecting || pinchActive) return;
-      showTradeTip(src, param, id, true);    // スマホ: タップで表示 (4秒で自動非表示)
+      const isRecentTouch = touchOnly || (Date.now() - lastRangeTouchTime < 800);
+      if (!isRecentTouch) return;
+      if (rangeSelecting || pinchActive || isTouchInteracting) return;
+      if (Date.now() - lastSwipeEndTime < 350) return;
+      showTradeTip(src, param, id, getS, true);    // スマホ: タップで表示 (4秒で自動非表示)
     });
   }
 }
@@ -3441,6 +3517,7 @@ function initChart() {
 
   // 日足の表示期間（スクロール・ズーム）を週足・月足へ同期
   chart.timeScale().subscribeVisibleLogicalRangeChange(() => {
+    hideTradeTip();
     if (syncingBarSpacing) return;
     const sp = chart.timeScale().options().barSpacing;
     if (sp) currentBarSpacing = Math.max(MIN_BAR_SPACING, Math.min(MAX_BAR_SPACING, sp));
@@ -4223,6 +4300,7 @@ function runThrottledStep(fn) {
 
 /** 注目バー（cursor）にクロスヘアを合わせて確認しやすくする */
 function setCursorCrosshair(idx) {
+  hideTradeTip();
   if (!allCandles.length || idx < 0 || idx >= allCandles.length) return;
   const c = allCandles[idx];
   try {
@@ -4241,6 +4319,7 @@ function setCursorCrosshair(idx) {
 }
 
 function clearCursorCrosshair() {
+  hideTradeTip();
   try {
     chart?.clearCrosshairPosition();
     chartW?.clearCrosshairPosition();
@@ -4278,6 +4357,7 @@ function syncCursorToVisibleView() {
 
 /** 1日進む（高速: update()を使用、ズーム保持） */
 function goNext() {
+  hideTradeTip();
   stopKineticScroll();
   syncCursorToVisibleView();
   if (!allCandles.length || cursor >= allCandles.length - 1) return;
@@ -4325,6 +4405,7 @@ function goNext() {
 
 /** 1日戻る（これまでに表示されたチャートを残したまま、注目バーとチャートを1日左へ移動） */
 function goPrev() {
+  hideTradeTip();
   stopKineticScroll();
   syncCursorToVisibleView();
   if (!allCandles.length || cursor <= 0) return;
