@@ -10,6 +10,8 @@ on:
 jobs:
   update-data:
     runs-on: ubuntu-latest
+    env:
+      TZ: Asia/Tokyo
     permissions:
       contents: write
 
@@ -28,13 +30,13 @@ jobs:
         run: pip install yfinance
 
       - name: 株価データを取得
-        run: python fetch_data.py
+        run: python update_all_stocks.py
 
       - name: 変更があればコミット & プッシュ
         run: |
           git config --global user.name  "github-actions[bot]"
           git config --global user.email "github-actions[bot]@users.noreply.github.com"
-          git add data/ fetch_data.py
+          git add data/
           # 差分がある場合のみコミット
           git diff --cached --quiet || git commit -m "chore: 株価データ自動更新 $(date '+%Y-%m-%d')"
           git pull --rebase origin master

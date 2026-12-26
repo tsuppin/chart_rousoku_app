@@ -20,8 +20,10 @@ import yfinance as yf
 # ============================================================
 # 設定
 # ============================================================
-JSON_PATH   = r"c:\Users\tsuyoshi_tsuchiya\.gemini\antigravity\brain\60228439-d72d-4f39-8775-4bc82eea9e12\topix_missing_high_volume.json"
-OUTPUT_DIR  = r"c:\Users\tsuyoshi_tsuchiya\.gemini\antigravity\scratch\chart_rousoku_app\data"
+# 銘柄一覧JSON: 引数で指定、省略時はこのスクリプトと同じフォルダ
+BASE_DIR    = os.path.dirname(os.path.abspath(__file__))
+JSON_PATH   = sys.argv[1] if len(sys.argv) > 1 else os.path.join(BASE_DIR, "topix_missing_high_volume.json")
+OUTPUT_DIR  = os.path.join(BASE_DIR, "data")
 YEARS       = 5
 BATCH_SIZE  = 40  # バッチ処理サイズ
 

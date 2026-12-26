@@ -31,9 +31,9 @@ def main():
         print("  python fetch_data.py\n")
         sys.exit(1)
 
-    json_files = [f for f in os.listdir("data") if f.endswith(".json")]
-    if not json_files:
-        print("[WARN] No JSON files in data/ folder.")
+    data_files = [f for f in os.listdir("data") if f.endswith(".js")]
+    if not data_files:
+        print("[WARN] No data files (.js) in data/ folder.")
         print("Run fetch_data.py first:\n")
         print("  python fetch_data.py\n")
         sys.exit(1)

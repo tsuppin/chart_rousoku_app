@@ -3,8 +3,7 @@ import re
 import sys
 import json
 import time
-from datetime import datetime, timedelta
-import yfinance as yf
+from datetime import datetime, timedelta, timezone
 
 if hasattr(sys.stdout, 'reconfigure'):
     sys.stdout.reconfigure(encoding='utf-8', errors='replace')
@@ -12,9 +11,17 @@ if hasattr(sys.stderr, 'reconfigure'):
     sys.stderr.reconfigure(encoding='utf-8', errors='replace')
 
 # 設定
-DATA_DIR = "data"
-INDEX_HTML = "index.html"
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+DATA_DIR = os.path.join(BASE_DIR, "data")
+INDEX_HTML = os.path.join(BASE_DIR, "index.html")
 YEARS = 5
+JST = timezone(timedelta(hours=9))
+STALE_DAYS = 14  # 春節などの長い連休でも古いと誤判定しない日数
+
+# 配信元で株式分割が未調整のことがある銘柄: { code: (分割後の最初の取引日, 分割比率) }
+KNOWN_SPLITS = {
+    "8227": ("2026-02-18", 3),
+}
 
 INDICES_TICKER = {
     "INDEX_N225": "^N225",
@@ -87,10 +94,54 @@ def get_ticker_str(code):
         return code
     return f"{code}.T"
 
+def write_text(path, text):
+    """書き込み途中で止まっても元ファイルが壊れないように置き換える"""
+    tmp = path + ".tmp"
+    with open(tmp, "w", encoding="utf-8", newline="") as f:
+        f.write(text)
+    os.replace(tmp, path)
+
+
+def fix_split(code, candles):
+    """既知の分割が未調整の場合だけ、分割前の価格と出来高を調整する"""
+    if code not in KNOWN_SPLITS:
+        return
+    ex_date, ratio = KNOWN_SPLITS[code]
+    before = [c for c in candles if c["time"] < ex_date]
+    after = [c for c in candles if c["time"] >= ex_date]
+    if not before or not after:
+        return
+    jump = before[-1]["close"] / after[0]["open"]
+    if not ratio * 0.75 < jump < ratio * 1.25:
+        return  # 調整済み
+    for c in before:
+        for k in ("open", "high", "low", "close"):
+            c[k] = round(c[k] / ratio, 1)
+        c["volume"] *= ratio
+
+
+def delete_codes(codes):
+    """指定した銘柄だけをデータと index.html から削除する（自動では呼ばれない）"""
+    with open(INDEX_HTML, "r", encoding="utf-8", newline="") as f:
+        html = f.read()
+    for code in codes:
+        # 引用符まで含めて完全一致（'V' が 'TRV' に一致しないように）
+        pattern = rf"'{re.escape(code)}'\s*:\s*\{{\s*'name'[^}}]*\}}[ \t]*,?[ \t]*"
+        html, n = re.subn(pattern, "", html)
+        path = os.path.join(DATA_DIR, f"{code}.js")
+        exists = os.path.exists(path)
+        if exists:
+            os.remove(path)
+        print(f"  {code}: データ{'削除' if exists else 'なし'} / index.html {n}件削除")
+    write_text(INDEX_HTML, html)
+
+
 def update_all():
+    import yfinance as yf
+
     if not os.path.exists(DATA_DIR):
         print(f"Data directory {DATA_DIR} not found.")
-        return
+        return 1
 
     # 全銘柄コードと既存の名称を取得
     codes = []
@@ -102,14 +153,15 @@ def update_all():
             file_path = os.path.join(DATA_DIR, f)
             try:
                 with open(file_path, "r", encoding="utf-8") as fp:
-                    m = re.search(r'"name"\s*:\s*"([^"]+)"', fp.read(500))
-                    names[code] = m.group(1) if m else code
+                    m = re.search(r'"name"\s*:\s*("(?:[^"\\]|\\.)*")', fp.read(500))
+                    # 過去の更新で "\\u0026" のまま残った文字も & に戻す
+                    names[code] = json.loads(m.group(1)).replace("\\u0026", "&").replace("\\u0027", "'") if m else code
             except Exception:
                 names[code] = code
 
     codes.sort()
     
-    end_dt = datetime.now()
+    end_dt = datetime.now(JST).replace(tzinfo=None)
     start_dt = end_dt - timedelta(days=int(365.25 * YEARS))
     start_str = start_dt.strftime("%Y-%m-%d")
 
@@ -159,8 +211,8 @@ def update_all():
                     candles.append({
                         "time": str(date_idx)[:10],
                         "open": round(o, decimals),
-                        "high": round(h, decimals),
-                        "low": round(l, decimals),
+                        "high": round(max(o, h, l, c), decimals),
+                        "low": round(min(o, h, l, c), decimals),
                         "close": round(c, decimals),
                         "volume": v,
                     })
@@ -171,7 +223,7 @@ def update_all():
                     continue
 
                 latest_dt = datetime.strptime(candles[-1]["time"], "%Y-%m-%d")
-                if (end_dt - latest_dt).days > 7:
+                if (end_dt - latest_dt).days > STALE_DAYS:
                     last_error = f"Stale data (latest: {candles[-1]['time']})"
                     time.sleep(1.0)
                     continue
@@ -181,22 +233,22 @@ def update_all():
                     time.sleep(1.0)
                     continue
 
+                fix_split(code, candles)
+
                 # データ更新
                 output = {
                     "code": code,
                     "name": stock_name,
                     "ticker": ticker_str,
-                    "fetched_at": datetime.now().isoformat(),
+                    "fetched_at": datetime.now(JST).isoformat(),
                     "count": len(candles),
                     "candles": candles,
                 }
                 
                 var_name = code.replace("-", "_").replace("=", "_").replace("^", "")
                 file_path = os.path.join(DATA_DIR, f"{code}.js")
-                with open(file_path, "w", encoding="utf-8") as f:
-                    f.write(f"window.STOCK_DATA_{var_name} = ")
-                    json.dump(output, f, ensure_ascii=False, indent=2)
-                    f.write(";")
+                body = json.dumps(output, ensure_ascii=False, indent=2)
+                write_text(file_path, f"window.STOCK_DATA_{var_name} = {body};")
                     
                 print(f"OK ({len(candles)} candles, 最新: {candles[-1]['time']})")
                 updated_count += 1
@@ -218,47 +270,23 @@ def update_all():
     print(f"更新完了サマリー:")
     print(f"  総銘柄数: {total}")
     print(f"  更新成功: {updated_count}")
-    print(f"  取得失敗（削除対象）: {len(failed_codes)}")
+    print(f"  取得失敗（前回のデータを維持）: {len(failed_codes)}")
     
     if failed_codes:
-        print("\n--- 取得できなかった銘柄（削除処理実行） ---")
+        print("\n--- 取得できなかった銘柄（データは消していません） ---")
         for c, n, err in failed_codes:
             print(f"  {c} ({n}): {err}")
-
-        # 1. data/ からファイル削除
-        deleted_files = 0
-        for c, n, _ in failed_codes:
-            file_path = os.path.join(DATA_DIR, f"{c}.js")
-            if os.path.exists(file_path):
-                os.remove(file_path)
-                deleted_files += 1
-                print(f"  削除: {file_path}")
-        print(f"  データファイル削除完了: {deleted_files} 件")
-
-        # 2. index.html から削除
-        if os.path.exists(INDEX_HTML):
-            with open(INDEX_HTML, "r", encoding="utf-8") as f:
-                html_content = f.read()
-
-            new_html_content = html_content
-            removed_from_html = 0
-            for c, n, _ in failed_codes:
-                # '1234':{'name':'Name'}, or '1234': {'name': 'Name'} などのパターンにマッチ
-                pattern = rf"\s*['\"]?{c}['\"]?\s*:\s*\{{[^}}]*\}}\s*,?"
-                if re.search(pattern, new_html_content):
-                    new_html_content = re.sub(pattern, "", new_html_content)
-                    removed_from_html += 1
-
-            if removed_from_html > 0:
-                # 末尾の余計なカンマや空行の調整
-                new_html_content = re.sub(r",\s*};", "\n};", new_html_content)
-                with open(INDEX_HTML, "w", encoding="utf-8") as f:
-                    f.write(new_html_content)
-                print(f"  index.html から削除完了: {removed_from_html} 件")
-            else:
-                print("  index.html に対象銘柄は含まれていませんでした")
+        print("\n上場廃止などで消したい場合だけ、銘柄を指定して実行してください:")
+        print("  python update_all_stocks.py --delete コード [コード ...]")
 
     print("\n全ての処理が完了しました。")
+    return 0 if updated_count else 1
+
 
 if __name__ == "__main__":
-    update_all()
+    if len(sys.argv) > 1:
+        if sys.argv[1] != "--delete" or len(sys.argv) < 3:
+            sys.exit("使い方: python update_all_stocks.py [--delete コード ...]")
+        delete_codes(sys.argv[2:])
+    else:
+        sys.exit(update_all())

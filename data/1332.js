@@ -1,6 +1,6 @@
 window.STOCK_DATA_1332 = {
   "code": "1332",
-  "name": "マルハニチロ",
+  "name": "ニッスイ",
   "ticker": "1332.T",
   "fetched_at": "2026-12-01T10:36:09.616898",
   "count": 1221,

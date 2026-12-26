@@ -1,6 +1,6 @@
 window.STOCK_DATA_1333 = {
   "code": "1333",
-  "name": "ニッスイ",
+  "name": "Umios (旧マルハニチロ)",
   "ticker": "1333.T",
   "fetched_at": "2026-12-01T10:36:10.018813",
   "count": 1221,

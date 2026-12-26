@@ -1068,11 +1068,11 @@
       <div class="tp-pnl-rows">
         <div class="tp-row">
           <span class="tp-lbl">評価損益</span>
-          <span class="tp-val" id="unrealized-pnl">0円</span>
+          <span class="tp-val" id="unrealized-pnl">0</span>
         </div>
         <div class="tp-row">
           <span class="tp-lbl">確定利益</span>
-          <span class="tp-val" id="realized-pnl">0円</span>
+          <span class="tp-val" id="realized-pnl">0</span>
         </div>
       </div>
       <div class="tp-actions">
@@ -1535,7 +1535,7 @@ const STOCK_INFO = {
   'CEG':{'name':'コンステレーション・エナジー','cat':'us_stock'}, 'AMT':{'name':'アメリカン・タワー','cat':'us_stock'},
   'SPG':{'name':'サイモン・プロパティ','cat':'us_stock'},
   // ── 日本株（個別銘柄） ─────────────────────────────────
-  '1332':{'name':'マルハニチロ','cat':'jp_stock'}, '1333':{'name':'ニッスイ','cat':'jp_stock'},
+  '1332':{'name':'ニッスイ','cat':'jp_stock'}, '1333':{'name':'Umios (旧マルハニチロ)','cat':'jp_stock'},
   '1414':{'name':'ショーボンドホールディングス','cat':'jp_stock'}, '1515':{'name':'日鉄鉱業','cat':'jp_stock'},
   '1605':{'name':'INPEX','cat':'jp_stock'}, '1662':{'name':'石油資源開発','cat':'jp_stock'},
   '1719':{'name':'安藤・間','cat':'jp_stock'}, '1721':{'name':'コムシスHD','cat':'jp_stock'},
@@ -3331,8 +3331,8 @@ function showTradeTip(source, param, containerId, seriesGetter, autoHide) {
   const rows = trades.map(h => {
     const cls = h.type.startsWith('買') ? 'tt-buy' : 'tt-sell';
     const pnlCls = h.pnl > 0 ? 'up-color' : (h.pnl < 0 ? 'down-color' : '');
-    const pnl = h.entry != null ? ` <span class="${pnlCls}">(${h.pnl > 0 ? '+' : ''}${h.pnl.toLocaleString()}円)</span>` : '';
-    return `<div><span class="${cls}">${h.type}</span> ${h.qty.toLocaleString()}株 @ ${(+h.price).toLocaleString()}円${pnl}</div>`;
+    const pnl = h.entry != null ? ` <span class="${pnlCls}">(${fmtMoney(h.pnl, true)})</span>` : '';
+    return `<div><span class="${cls}">${escapeHtml(h.type)}</span> ${h.qty.toLocaleString()}${qtyUnit()} @ ${fmtEntry(+h.price)}${moneyUnit()}${pnl}</div>`;
   }).join('');
   tip.innerHTML = `<div class="tt-date">${timeStr}</div>${rows}`;
   tip.style.display = 'block';
@@ -3803,8 +3803,8 @@ function calcMA(candles, period) {
   for (let i = 0; i < candles.length; i++) {
     sum += candles[i].close;
     if (i >= period) sum -= candles[i - period].close;
-    const count = Math.min(i + 1, period);
-    const avg = sum / count;
+    if (i < period - 1) { out[i] = { time: candles[i].time }; continue; } // 本数不足の期間は値なし（部分平均は使わない）
+    const avg = sum / period;
     const factor = avg < 10 ? 10000 : 10;
     out[i] = {
       time:  candles[i].time,
@@ -3817,10 +3817,10 @@ function calcMA(candles, period) {
 /** 配列末尾の1バー分のMA値をO(period)で算出 */
 function calcLastMA(candles, period) {
   const n = candles.length;
-  const start = Math.max(0, n - period);
+  if (n < period) return { time: candles[n - 1].time };
   let sum = 0;
-  for (let i = start; i < n; i++) sum += candles[i].close;
-  const avg = sum / (n - start);
+  for (let i = n - period; i < n; i++) sum += candles[i].close;
+  const avg = sum / period;
   const factor = avg < 10 ? 10000 : 10;
   return {
     time:  candles[n - 1].time,
@@ -3833,6 +3833,20 @@ function calcLastMA(candles, period) {
 ====================================================== */
 const MAX_CACHE_ENTRIES = 25;
 let switchReqId = 0;
+
+/** 取引時間中に取得された未確定の最終足を取り除く（fetched_at は日本時間） */
+function dropUnfinishedCandle(code, json) {
+  const candles = json.candles;
+  const last = candles[candles.length - 1];
+  const fetched = String(json.fetched_at || '').slice(0, 19);
+  if (!last || candles.length < 2 || fetched.length < 19) return;
+  const isJp = isJpSecurity(code) || code === 'INDEX_N225';
+  const d = new Date(last.time + 'T00:00:00Z');
+  if (!isJp) d.setUTCDate(d.getUTCDate() + 1);
+  // 確定時刻: 日本=当日16時 / 米国株=翌日7時 / その他=翌日9時
+  const hour = isJp ? '16' : (getStockCategory(code) === 'us_stock' ? '07' : '09');
+  if (fetched < `${d.toISOString().slice(0, 10)}T${hour}:00:00`) candles.pop();
+}
 
 async function loadData(code) {
   if (dataCache[code]) return dataCache[code];
@@ -3856,11 +3870,15 @@ async function loadData(code) {
       }
       
       const candles = json.candles;
+      dropUnfinishedCandle(code, json);
       const closes = new Array(candles.length);
       const idxMap = new Map();
       for (let i = 0; i < candles.length; i++) {
         const c = candles[i];
         const s = toDateStr(c.time);
+        // 配信元の丸め等で高値・安値が始値・終値と矛盾する足を補正
+        c.high = Math.max(c.high, c.open, c.close);
+        c.low  = Math.min(c.low, c.open, c.close);
         c._idx = i;
         c._monday = getMonday(s);
         c._month = s.slice(0, 7) + '-01';
@@ -3898,25 +3916,23 @@ async function loadData(code) {
 /* ======================================================
    銘柄切替
 ====================================================== */
-async function switchStock(code) {
-  if (!code) return;
+async function switchStock(code, force = false) {
+  if (!code) return false;
+  if (code === currentCode && allCandles.length) { syncStockSelect(); return true; }
+  if (!force && !reviewActive && hasTradeData() &&
+      !confirm('銘柄を切り替えると、今の建玉と取引履歴は消えます。切り替えますか？')) {
+    syncStockSelect();
+    return false;
+  }
   const reqId = ++switchReqId;
   stopAuto();
-  currentCode = code;
-
-  // スマホで検索欄にフォーカスが残っている場合はソフトキーボードを閉じる
-  const searchEl = document.getElementById('stock-search');
-  if (searchEl && document.activeElement === searchEl && searchEl.options?.length !== 1) {
-    // 1文字ずつ入力中の自動切替時以外はキーボードを閉じないよう配慮
-  }
-
-  // セレクト状態更新
-  const sel = document.getElementById('stock-select');
-  if (sel) sel.value = code;
 
   try {
     const data = await loadData(code);
-    if (reqId !== switchReqId) return; // 連続タップ時は最新のリクエストのみ反映
+    if (reqId !== switchReqId) return false; // 連続タップ時は最新のリクエストのみ反映
+    if (reviewActive) closeReviewBar(); // 別銘柄に復習の取引を適用しない
+    currentCode = code; // 読込に成功してから切り替える（失敗時は前の銘柄のまま）
+    syncStockSelect();
     allCandles   = data.candles;
     allCloses    = data.closes;
     candleIdxMap = data.idxMap;
@@ -3958,10 +3974,18 @@ async function switchStock(code) {
 
     showBarInfo(cursor);
     setLoading(false);
+    return true;
 
   } catch (err) {
-    if (reqId !== switchReqId) return;
-    setLoading(true, `❌ ${err.message}`);
+    if (reqId !== switchReqId) return false;
+    if (allCandles.length) {
+      setLoading(false);
+      syncStockSelect();
+      showTradeToast(`❌ ${code} を読み込めませんでした`);
+    } else {
+      setLoading(true, `❌ ${err.message}`);
+    }
+    return false;
   }
 }
 
@@ -4457,6 +4481,7 @@ function goMiddle() {
   if (!allCandles.length) return;
   stopAuto();
   const midIdx = Math.floor((allCandles.length - 1) / 2);
+  if (!confirmJumpBeforeTrades(midIdx)) return;
   flushPendingBeforeJump(midIdx);
   cursor = midIdx;
   maxCursor = cursor;
@@ -4548,7 +4573,7 @@ function displayOHLC(c, knownIdx) {
 
   const vol = c.volume;
   document.getElementById('v-vol').textContent =
-    vol >= 10000 ? `${(vol / 10000).toFixed(1)}万株` : `${vol.toLocaleString()}株`;
+    !vol ? '-' : (vol >= 10000 ? `${(vol / 10000).toFixed(1)}万` : vol.toLocaleString()) + (qtyUnit() === '株' ? '株' : '');
 }
 
 /** 表示選択中のMAに対する乖離率（終値基準）とMA価格を更新 */
@@ -4620,9 +4645,13 @@ function setLoading(show, msg = '') {
 function toggleMA(period) {
   maVisible[period] = !maVisible[period];
   if (maVisible[period] && allCandles.length) {
-    maSeries[period].setData(allMAs[period].slice(0, Math.max(cursor, maxCursor) + 1));
+    // ローソク足と同じ範囲だけを描画する（先の日付を入れると次の update() が失敗する）
+    maSeries[period].setData(allMAs[period].slice(0, lastRenderedCursor + 1));
     if (wmMaOk(period)) maSeriesW[period].setData(calcMA(curWeekly, maPeriodW(period)));
     if (wmMaOk(period)) maSeriesM[period].setData(calcMA(curMonthly, maPeriodM(period)));
+  } else if (!maVisible[period]) {
+    // 非表示でも古いデータが残ると時間軸がずれるため空にする
+    for (const m of [maSeries, maSeriesW, maSeriesM]) m[period].setData([]);
   }
   maSeries[period].applyOptions({ visible: maVisible[period] });
   maSeriesW[period].applyOptions({ visible: maVisible[period] });
@@ -4646,9 +4675,11 @@ function toggleCandle() {
 function toggleClose() {
   closeVisible = !closeVisible;
   if (closeVisible && allCandles.length) {
-    closeSeries.setData(allCloses.slice(0, Math.max(cursor, maxCursor) + 1));
+    closeSeries.setData(allCloses.slice(0, lastRenderedCursor + 1));
     closeSeriesW.setData(curWeekly.map(c => ({ time: c.time, value: c.close })));
     closeSeriesM.setData(curMonthly.map(c => ({ time: c.time, value: c.close })));
+  } else if (!closeVisible) {
+    for (const x of [closeSeries, closeSeriesW, closeSeriesM]) x.setData([]);
   }
   closeSeries.applyOptions({ visible: closeVisible });
   closeSeriesW.applyOptions({ visible: closeVisible });
@@ -4813,6 +4844,7 @@ function applyInit() {
 
   const minIdx = Math.min(winSize - 1, allCandles.length - 1);
   const newCursor = Math.max(minIdx, Math.min(idx, allCandles.length - 1));
+  if (!confirmJumpBeforeTrades(newCursor)) return;
   flushPendingBeforeJump(newCursor);
   cursor = newCursor;
   maxCursor = cursor;
@@ -4965,7 +4997,46 @@ function getTradeUnit() {
   return parseInt(document.getElementById('trade-unit').value) || 100;
 }
 
-/** 1枚あたりの損益（円） */
+const JP_ETF_CODES = ['INDEX_TOPX', 'INDEX_JPX400', 'INDEX_GR250', 'INDEX_REIT'];
+const CENT_CODES = ['INDEX_CORN', 'INDEX_SOYBEAN', 'INDEX_WHEAT', 'INDEX_COFFEE', 'INDEX_SUGAR'];
+
+/** 日本株・国内ETFか */
+function isJpSecurity(code) {
+  return getStockCategory(code) === 'jp_stock' || JP_ETF_CODES.includes(code);
+}
+
+/** 損益の表示単位（価格の建て通貨。円換算はしない） */
+function moneyUnit(code = currentCode) {
+  if (isJpSecurity(code) || code === 'INDEX_N225') return '円';
+  if (CENT_CODES.includes(code)) return 'セント';
+  const cat = getStockCategory(code);
+  if (cat === 'index') return 'pt';
+  if (cat === 'fx') {
+    const quote = code.slice(-3);
+    return quote === 'JPY' ? '円' : (quote === 'USD' ? 'ドル' : quote);
+  }
+  return 'ドル';
+}
+
+/** 数量の単位 */
+function qtyUnit(code = currentCode) {
+  return (isJpSecurity(code) || getStockCategory(code) === 'us_stock') ? '株' : '単位';
+}
+
+/** 円は整数、それ以外は小数第2位に丸める */
+function roundMoney(v) {
+  const f = moneyUnit() === '円' ? 1 : 100;
+  return (Math.round(v * f) / f) || 0;
+}
+
+function fmtMoney(v, plus = false) {
+  const r = roundMoney(v);
+  const dec = moneyUnit() === '円' ? 0 : 2;
+  const num = r.toLocaleString(undefined, { minimumFractionDigits: dec, maximumFractionDigits: dec });
+  return (plus && r > 0 ? '+' : '') + num + moneyUnit();
+}
+
+/** 1枚あたりの損益（建て通貨） */
 function lotPnl(lot, side, price) {
   return (side === 'buy' ? (price - lot.price) : (lot.price - price)) * lot.unit;
 }
@@ -5009,9 +5080,8 @@ function upsertTradeLabel(map, key, text, color, closeStats) {
   let closeText = null;
   let closeColor = null;
   if (hasClose) {
-    const pnlVal = Math.round(closePnl);
-    const sign = pnlVal > 0 ? '+' : '';
-    const yenStr = `${sign}${pnlVal.toLocaleString()}円`;
+    const pnlVal = roundMoney(closePnl);
+    const yenStr = fmtMoney(closePnl, true);
     const pctStr = closeCost > 0 ? ` (${closePnl > 0 ? '+' : ''}${(closePnl / closeCost * 100).toFixed(1)}%)` : '';
     closeText = yenStr + pctStr;
     closeColor = pnlVal > 0 ? '#f23645' : (pnlVal < 0 ? '#26a69a' : '#d1d4dc');
@@ -5094,6 +5164,7 @@ function closeLots(side, n, idx, price, label, statsOut = null) {
 function settleExpiredLots(idx) {
   if (idx < 0 || idx >= allCandles.length) return;
   if (!tLotsSell.length && !tLotsBuy.length) return;
+  if (!isJpSecurity(currentCode)) return; // 制度信用の期日は日本株・国内ETFのみ
   const c = allCandles[idx];
   const curDate = toDateStr(c.time);
   const price = c.open;
@@ -5111,7 +5182,17 @@ function settleExpiredLots(idx) {
     if (!expired.length) return 0;
     if (side === 'buy') tLotsBuy = remain; else tLotsSell = remain;
     const label = side === 'buy' ? '買決済(6ヶ月期日)' : '売決済(6ヶ月期日)';
-    return recordClosedLots(side, expired, idx, price, label, closeStats);
+    const signal = captureSignal(Math.max(0, idx - 1)); // 寄付約定なので前日時点のサイン
+    currentActionSignNote = signal.note;
+    currentActionSigns = signal.labels;
+    currentActionSignalIdx = signal.idx;
+    try {
+      return recordClosedLots(side, expired, idx, price, label, closeStats);
+    } finally {
+      currentActionSignNote = null;
+      currentActionSigns = null;
+      currentActionSignalIdx = null;
+    }
   };
 
   const closedSellQty = closeExpiredSide('sell');
@@ -5133,17 +5214,52 @@ function settleExpiredLots(idx) {
 
 let currentActionSignNote = null;
 let currentActionSigns = null;
+let currentActionSignalIdx = null; // 売買を判断した足
+
+/** 指定バー時点（ポジション変更前）のサインを控える */
+function captureSignal(idx) {
+  signLabelCache.delete(idx);
+  const signs = evalBarSigns(idx);
+  return { idx, note: signs.map(x => x.alert).join(' / '), labels: signs.map(x => x.label) };
+}
+
+/** 最後の約定・注文の足。これより前の足では売買させない */
+function lastTradeIdx() {
+  let last = -1;
+  for (const h of tHistory) last = Math.max(last, candleIdxMap.get(toDateStr(h.time)) ?? -1);
+  for (const a of tPending) last = Math.max(last, a.signal.idx);
+  return last;
+}
+
+function hasTradeData() {
+  return tHistory.length > 0 || tPending.length > 0;
+}
+
+function canTradeHere() {
+  if (cursor >= lastTradeIdx()) return true;
+  showTradeToast('最後の取引・注文より前の日付では売買できません');
+  return false;
+}
+
+/** 最後の取引より前へジャンプすると未来の建玉が残るため、確認のうえリセットする */
+function confirmJumpBeforeTrades(idx) {
+  if (!hasTradeData() || idx >= lastTradeIdx()) return true;
+  if (!confirm('最後の取引より前の日付へ移動します。今の建玉と取引履歴は消えます。移動しますか？')) return false;
+  if (reviewActive) closeReviewBar();
+  resetTradeState(true);
+  return true;
+}
 
 /** 注文を指定バー・指定価格で約定させる */
 function executeAction(action, idx, price) {
   const c = allCandles[idx];
   const unit = getTradeUnit();
 
-  // ポジション変更前の状態で当該バーのサインを評価し、取引履歴メモへ自動追記する
-  signLabelCache.delete(idx);
-  const preSigns = evalBarSigns(idx);
-  currentActionSignNote = preSigns.length ? preSigns.map(s => s.alert).join(' / ') : '';
-  currentActionSigns = preSigns.map(s => s.label);
+  // 判断した時点のサインを記録する。翌日寄付は注文した足（約定日の終値はまだ分からない）、当日終値は当日の足
+  const signal = action.signal || captureSignal(idx);
+  currentActionSignNote = signal.note;
+  currentActionSigns = signal.labels;
+  currentActionSignalIdx = signal.idx;
 
   try {
     if (action.kind === 'settle') {
@@ -5178,6 +5294,7 @@ function executeAction(action, idx, price) {
   } finally {
     currentActionSignNote = null;
     currentActionSigns = null;
+    currentActionSignalIdx = null;
   }
 }
 
@@ -5192,26 +5309,26 @@ function availableToClose(side) {
 }
 
 function changePos(type, delta) {
-  if (!allCandles.length) return;
+  if (!allCandles.length || !canTradeHere()) return;
 
   if (tExecMode === 'close') {
     executeAction({ kind: type, delta }, cursor, allCandles[cursor].close);
   } else {
     if (delta < 0 && availableToClose(type) <= 0) return;
-    tPending.push({ kind: type, delta });
+    tPending.push({ kind: type, delta, signal: captureSignal(cursor) });
   }
   updateTradePanel();
 }
 
 function settleAll() {
-  if (!allCandles.length) return;
+  if (!allCandles.length || !canTradeHere()) return;
 
   if (tExecMode === 'close') {
     if (!tLotsSell.length && !tLotsBuy.length) return;
     executeAction({ kind: 'settle' }, cursor, allCandles[cursor].close);
   } else {
     if (availableToClose('sell') <= 0 && availableToClose('buy') <= 0) return;
-    tPending.push({ kind: 'settle' });
+    tPending.push({ kind: 'settle', signal: captureSignal(cursor) });
   }
   updateTradePanel();
 }
@@ -5220,20 +5337,20 @@ function settleAll() {
 function executePending(idx) {
   if (!tPending.length || idx < 0 || idx >= allCandles.length) return;
   const price = allCandles[idx].open;
-  const queue = tPending;
-  tPending = [];
+  // 注文した足より後の足でだけ約定させる（過去へ戻っている間は待機）
+  const queue = tPending.filter(a => a.signal.idx < idx);
+  if (!queue.length) return;
+  tPending = tPending.filter(a => a.signal.idx >= idx);
   for (const a of queue) executeAction(a, idx, price);
 }
 
 /** 先の日付へジャンプする前に、翌バーの寄付約定と経過日数の6ヶ月期日自動決済を順次処理する */
 function flushPendingBeforeJump(newCursor) {
   if (newCursor <= cursor) return;
-  if (tPending.length && cursor + 1 < allCandles.length) {
-    executePending(cursor + 1);
-  }
   const end = Math.min(newCursor, allCandles.length - 1);
   for (let i = cursor + 1; i <= end; i++) {
-    if (!tLotsSell.length && !tLotsBuy.length) break;
+    if (!tLotsSell.length && !tLotsBuy.length && !tPending.length) break;
+    executePending(i);
     settleExpiredLots(i);
   }
 }
@@ -5306,7 +5423,7 @@ function updateTradePanel(currentPrice) {
   const costBasis = [...tLotsSell, ...tLotsBuy].reduce((s, l) => s + l.price * l.unit, 0);
   const unPnlPct = costBasis > 0 ? (unPnl / costBasis * 100) : null;
   const fmtPct = p => p === null ? '' : ` (${p > 0 ? '+' : ''}${p.toFixed(2)}%)`;
-  elUnPnl.textContent = Math.round(unPnl).toLocaleString() + '円' + fmtPct(unPnlPct);
+  elUnPnl.textContent = fmtMoney(unPnl) + fmtPct(unPnlPct);
   elUnPnl.className = 'tp-val ' + (unPnl > 0 ? 'profit' : (unPnl < 0 ? 'loss' : ''));
 
   // 内訳の更新
@@ -5318,10 +5435,10 @@ function updateTradePanel(currentPrice) {
     document.getElementById('unpnl-sell-lbl').textContent = unPnlSell >= 0 ? '売益:' : '売損:';
     const costSell = tLotsSell.reduce((s, l) => s + l.price * l.unit, 0);
     const costBuy = tLotsBuy.reduce((s, l) => s + l.price * l.unit, 0);
-    document.getElementById('unpnl-sell').textContent = Math.round(unPnlSell).toLocaleString() + '円' + fmtPct(costSell > 0 ? unPnlSell / costSell * 100 : null);
+    document.getElementById('unpnl-sell').textContent = fmtMoney(unPnlSell) + fmtPct(costSell > 0 ? unPnlSell / costSell * 100 : null);
     document.getElementById('unpnl-sell-row').style.color = unPnlSell > 0 ? 'var(--up)' : (unPnlSell < 0 ? 'var(--down)' : 'inherit');
     document.getElementById('unpnl-buy-lbl').textContent = unPnlBuy >= 0 ? '買益:' : '買損:';
-    document.getElementById('unpnl-buy').textContent = Math.round(unPnlBuy).toLocaleString() + '円' + fmtPct(costBuy > 0 ? unPnlBuy / costBuy * 100 : null);
+    document.getElementById('unpnl-buy').textContent = fmtMoney(unPnlBuy) + fmtPct(costBuy > 0 ? unPnlBuy / costBuy * 100 : null);
     document.getElementById('unpnl-buy-row').style.color = unPnlBuy > 0 ? 'var(--up)' : (unPnlBuy < 0 ? 'var(--down)' : 'inherit');
   } else {
     if (elPnlSec) elPnlSec.style.display = 'none';
@@ -5329,7 +5446,7 @@ function updateTradePanel(currentPrice) {
   }
 
   const elRePnl = document.getElementById('realized-pnl');
-  elRePnl.textContent = Math.round(tRealizedPnL).toLocaleString() + '円';
+  elRePnl.textContent = fmtMoney(tRealizedPnL);
   elRePnl.className = 'tp-val ' + (tRealizedPnL > 0 ? 'profit' : (tRealizedPnL < 0 ? 'loss' : ''));
 
   // 未約定注文の表示
@@ -5345,6 +5462,7 @@ function updateTradePanel(currentPrice) {
     }
   }
   refreshCursorSignLabels(-1);
+  scheduleSaveSession();
 }
 
 function addHistory(time, type, qty, price, pnl, entry, closedLots = null, candleIdx = null) {
@@ -5368,13 +5486,14 @@ function addHistory(time, type, qty, price, pnl, entry, closedLots = null, candl
     }
   }
 
-  // 移動平均線の状態取得 (candleIdx時点)
+  // 移動平均線の状態取得（売買を判断した足の時点）
+  const sigIdx = currentActionSignalIdx != null ? currentActionSignalIdx : candleIdx;
+  const sigBar = sigIdx != null ? allCandles[sigIdx] : null;
   const maInfo = {};
-  if (candleIdx != null && allMAs) {
+  if (sigBar) {
     for (const p of [5, 20, 50, 100]) {
-      if (allMAs[p] && allMAs[p][candleIdx]) {
-        maInfo['ma' + p] = allMAs[p][candleIdx].value;
-      }
+      const v = getMaVal(p, sigIdx);
+      if (v != null) maInfo['ma' + p] = v;
     }
   }
 
@@ -5419,7 +5538,7 @@ function addHistory(time, type, qty, price, pnl, entry, closedLots = null, candl
     type,
     qty,
     price,
-    pnl: Math.round(pnl),
+    pnl: roundMoney(pnl),
     pnlRate: pnlRate != null ? Math.round(pnlRate * 100) / 100 : null,
     entry: entry == null ? null : entry,
     entryTimes,
@@ -5428,8 +5547,70 @@ function addHistory(time, type, qty, price, pnl, entry, closedLots = null, candl
     holdingDays,
     candle: c ? { open: c.open, high: c.high, low: c.low, close: c.close, volume: c.volume } : null,
     mas: maInfo,
+    signalTime: sigBar ? toDateStr(sigBar.time) : null,
+    signalClose: sigBar ? sigBar.close : null,
     note: autoNote
   });
+}
+
+/* ------------------------------------------------------
+   取引状態の自動保存（リロードやタブ破棄に備える）
+------------------------------------------------------ */
+const SESSION_KEY = 'tradeSession';
+let sessionTimer = null;
+let sessionReady = false; // 起動時の復元確認が終わるまで上書きしない
+
+function saveSession() {
+  clearTimeout(sessionTimer);
+  sessionTimer = null;
+  if (!sessionReady || reviewActive || !allCandles.length) return;
+  try {
+    if (!hasTradeData()) { localStorage.removeItem(SESSION_KEY); return; }
+    localStorage.setItem(SESSION_KEY, JSON.stringify({
+      code: currentCode,
+      cursorDate: allCandles[cursor].time,
+      maxDate: allCandles[Math.max(cursor, maxCursor)].time,
+      sell: tLotsSell, buy: tLotsBuy, realized: tRealizedPnL, history: tHistory,
+      pending: tPending.map(a => ({ ...a, orderDate: allCandles[a.signal.idx].time })),
+      labels: [tradeLabelsDaily, tradeLabelsWeekly, tradeLabelsMonthly].map(m => Array.from(m)),
+    }));
+  } catch (_) {}
+}
+function scheduleSaveSession() {
+  if (sessionTimer === null) sessionTimer = setTimeout(saveSession, 500);
+}
+window.addEventListener('pagehide', saveSession);
+document.addEventListener('visibilitychange', () => { if (document.hidden) saveSession(); });
+
+function readSession() {
+  try {
+    const x = JSON.parse(localStorage.getItem(SESSION_KEY) || 'null');
+    return x && STOCK_INFO[x.code] && Array.isArray(x.history) ? x : null;
+  } catch (_) { return null; }
+}
+
+async function restoreSession(x) {
+  if (!(await switchStock(x.code, true))) return false;
+  const cur = candleIdxMap.get(x.cursorDate);
+  const mx = candleIdxMap.get(x.maxDate);
+  const pend = x.pending.map(a => ({ ...a, signal: { ...a.signal, idx: candleIdxMap.get(a.orderDate) } }));
+  if (cur == null || mx == null || pend.some(a => a.signal.idx == null)) return false;
+  tLotsSell = x.sell; tLotsBuy = x.buy; tRealizedPnL = x.realized; tHistory = x.history; tPending = pend;
+  [tradeLabelsDaily, tradeLabelsWeekly, tradeLabelsMonthly].forEach((m, i) => {
+    m.clear();
+    for (const [k, v] of x.labels[i]) m.set(k, v);
+  });
+  for (const [k, v] of tradeLabelsDaily) {
+    const c = allCandles[candleIdxMap.get(k)];
+    if (c) c.color = c.wickColor = c.borderColor = v.color;
+  }
+  cursor = cur;
+  maxCursor = mx;
+  refreshChart(cursor);
+  scrollKeepZoom();
+  refreshTradeLabels();
+  showBarInfo(cursor);
+  return true;
 }
 
 function resetTradeState(skipRefresh = false) {
@@ -5591,12 +5772,12 @@ function drawHistEquityChart(points) {
   ctx.fillStyle = '#9ea3b0';
   ctx.textBaseline = 'top';
   ctx.textAlign = 'left';
-  ctx.fillText(`最高 ${(maxV >= 0 ? '+' : '') + Math.round(maxV).toLocaleString()}円`, padL, 2);
+  ctx.fillText(`最高 ${fmtMoney(maxV, true)}`, padL, 2);
   ctx.textBaseline = 'bottom';
-  ctx.fillText(`最低 ${(minV >= 0 ? '+' : '') + Math.round(minV).toLocaleString()}円`, padL, h - 1);
+  ctx.fillText(`最低 ${fmtMoney(minV, true)}`, padL, h - 1);
   ctx.textAlign = 'right';
   ctx.fillStyle = lineColor;
-  ctx.fillText(`計 ${(lastV >= 0 ? '+' : '') + Math.round(lastV).toLocaleString()}円`, w - padR, h - 1);
+  ctx.fillText(`計 ${fmtMoney(lastV, true)}`, w - padR, h - 1);
 }
 
 /** 取引履歴から成績統計（サマリー・買い売り別・サイン別・エクイティ）を算出 */
@@ -5657,8 +5838,8 @@ function computeHistStats() {
   const totalCount = closed.length;
   const winRate = totalCount > 0 ? (wins / totalCount * 100) : null;
   const pf = grossLoss > 0 ? (grossWin / grossLoss).toFixed(2) : (grossWin > 0 ? '∞' : '-');
-  const avgWin = wins > 0 ? Math.round(grossWin / wins) : null;
-  const avgLoss = losses > 0 ? Math.round(grossLoss / losses) : null;
+  const avgWin = wins > 0 ? roundMoney(grossWin / wins) : null;
+  const avgLoss = losses > 0 ? roundMoney(grossLoss / losses) : null;
   const rr = (avgWin != null && avgLoss != null && avgLoss > 0) ? (avgWin / avgLoss).toFixed(2) : '-';
   const bars = closed.map(x => x.holdingBars).filter(x => x != null);
   const avgBars = bars.length ? (bars.reduce((a, b) => a + b, 0) / bars.length).toFixed(1) : null;
@@ -5684,7 +5865,7 @@ function renderHistAnalytics() {
 
   const st = computeHistStats();
   const { totalCount, totalPnl, grossWin, grossLoss, wins, losses, draws, winRate, pf, avgWin, avgLoss, rr, maxDD, avgBars, eqPoints, sideStats, signRows } = st;
-  const fmtYen = v => (v > 0 ? '+' : '') + Math.round(v).toLocaleString() + '円';
+  const fmtYen = v => fmtMoney(v, true);
   const pnlCls = v => v > 0 ? 'up-color' : (v < 0 ? 'down-color' : '');
 
   summaryEl.innerHTML = `
@@ -5710,7 +5891,7 @@ function renderHistAnalytics() {
     </div>
     <div class="hist-stat-card">
       <div class="hist-stat-lbl">最大DD</div>
-      <div class="hist-stat-val ${maxDD > 0 ? 'down-color' : ''}">${totalCount ? (maxDD > 0 ? '-' + Math.round(maxDD).toLocaleString() + '円' : '0円') : '-'}</div>
+      <div class="hist-stat-val ${maxDD > 0 ? 'down-color' : ''}">${totalCount ? (maxDD > 0 ? fmtMoney(-maxDD) : fmtMoney(0)) : '-'}</div>
       <div class="hist-stat-sub">ピーク比下落</div>
     </div>
     <div class="hist-stat-card">
@@ -5779,10 +5960,10 @@ function showHistory() {
     tr.innerHTML = `
       <td>${tHistory.length - idx}</td>
       <td>${toYYMMDD(h.time)}</td>
-      <td>${h.type}</td>
+      <td>${escapeHtml(h.type)}</td>
       <td>${h.qty}</td>
       <td>${fmtEntry(h.entry)}</td>
-      <td>${h.price.toLocaleString()}</td>
+      <td>${fmtEntry(h.price)}</td>
       <td class="${h.pnl > 0 ? 'up-color' : (h.pnl < 0 ? 'down-color' : '')}">${h.entry != null ? (h.pnl > 0 ? '+' : '') + h.pnl.toLocaleString() : '-'}</td>
       <td class="${h.pnlRate > 0 ? 'up-color' : (h.pnlRate < 0 ? 'down-color' : '')}">${pnlRateText}</td>
       <td title="${periodTitle}">${periodText}</td>
@@ -5878,7 +6059,7 @@ function reviewParseTSV(text) {
   for (const line of text.replace(/^\uFEFF/, '').split(/\r?\n/)) {
     const c = line.split('\t');
     if (c.length < 6 || !/^\d{6}$/.test(c[0].trim())) continue;
-    const m = c[2].trim().match(/^(買|売)(追加|決済)(?:\((.*)\))?/);
+    const m = c[2].trim().match(/^(買|売)(追加|決済)(?:\(([^()<>]*)\))?$/);
     if (!m) continue;
     const qty = parseInt(String(c[3]).replace(/,/g, ''), 10);
     const price = parseFloat(String(c[5]).replace(/,/g, ''));
@@ -5913,12 +6094,13 @@ async function reviewImportFile(input) {
   const cnt = {};
   rows.forEach(r => { cnt[r.code] = (cnt[r.code] || 0) + 1; });
   const code = Object.keys(cnt).sort((a, b) => cnt[b] - cnt[a])[0];
+  if (!Object.prototype.hasOwnProperty.call(STOCK_INFO, code)) { alert(`銘柄 ${code} は登録されていません`); return; }
+  if (!reviewActive && hasTradeData() && !confirm('復習を始めると、今の建玉と取引履歴は消えます。始めますか？')) return;
   const skipped = rows.length - cnt[code];
   rows = rows.filter(r => r.code === code);
 
   stopAuto();
-  if (currentCode !== code || !allCandles.length) await switchStock(code);
-  if (currentCode !== code || !allCandles.length) { alert(`銘柄 ${code} のデータを読み込めませんでした`); return; }
+  if (!(await switchStock(code, true))) { alert(`銘柄 ${code} のデータを読み込めませんでした`); return; }
 
   for (const r of rows) {
     const i = candleIdxMap.get(r.date);
@@ -5939,6 +6121,12 @@ async function reviewImportFile(input) {
   showTradeToast(`📖 ${code} の取引 ${rows.length}件を読み込みました` + (warn.length ? `（${warn.join('／')}）` : ''));
 }
 
+/** 復習データの約定が翌日寄付だったか（始値と終値のどちらに近いか） */
+function isNextOpenTrade(r) {
+  const c = allCandles[r.idx];
+  return !!c && r.idx > 0 && Math.abs(r.price - c.open) < Math.abs(r.price - c.close);
+}
+
 /** 取引 rows[0..k) を再現して建玉・履歴・ローソク色を復元する */
 function reviewApply(k) {
   resetTradeState(true);
@@ -5952,13 +6140,15 @@ function reviewApply(k) {
     for (let i = 0; i < k; i++) {
       const r = reviewRows[i];
       const lots = Math.max(1, Math.round(r.qty / reviewUnit));
+      // 始値に近い約定は翌日寄付とみなし、前日の足を判断日とする
+      const signal = captureSignal(isNextOpenTrade(r) ? r.idx - 1 : r.idx);
       if (r.kind === 'close') {
         const have = (r.side === 'buy' ? tLotsBuy : tLotsSell).length;
         if (!have) continue;
         tCloseOrder = r.order;
-        executeAction({ kind: r.side, delta: -Math.min(lots, have) }, r.idx, r.price);
+        executeAction({ kind: r.side, delta: -Math.min(lots, have), signal }, r.idx, r.price);
       } else {
-        executeAction({ kind: r.side, delta: lots }, r.idx, r.price);
+        executeAction({ kind: r.side, delta: lots, signal }, r.idx, r.price);
       }
       if (tHistory[0]) {
         tHistory[0].type = r.type;
@@ -6015,7 +6205,7 @@ function reviewRenderList(scroll) {
     const cls = r.side === 'buy' ? 'rv-buy' : 'rv-sell';
     const pnl = r.kind === 'close' && r.pnl !== '' ? ` 損益${escapeHtml(r.pnl)}` : '';
     return `<div class="rv-item${i === reviewPos - 1 ? ' cur' : ''}" onclick="reviewJumpTo(${i})">` +
-      `${i + 1}. ${escapeHtml(r.date)} <span class="${cls}">${escapeHtml(r.type)}</span> ${r.qty}株 @${r.price.toLocaleString()}${pnl}</div>`;
+      `${i + 1}. ${escapeHtml(r.date)} <span class="${cls}">${escapeHtml(r.type)}</span> ${r.qty}${qtyUnit()} @${r.price.toLocaleString()}${pnl}</div>`;
   }).join('');
   if (scroll) {
     const cur = el.querySelector('.cur');
@@ -6046,9 +6236,9 @@ function reviewRenderBar() {
     return;
   }
   const r = reviewRows[reviewPos - 1];
-  const pnl = r.kind === 'close' && r.pnl !== '' ? ` / 損益 ${escapeHtml(r.pnl)}円` : '';
+  const pnl = r.kind === 'close' && r.pnl !== '' ? ` / 損益 ${escapeHtml(r.pnl)}${moneyUnit()}` : '';
   const sg = (tHistory[0] && tHistory[0].entrySigns && tHistory[0].entrySigns.length) ? `<br>現行ロジックのサイン: ${escapeHtml(tHistory[0].entrySigns.join(' '))}` : '';
-  el.innerHTML = `<b>${escapeHtml(r.date)} ${escapeHtml(r.type)}</b> ${r.qty}株 @ ${r.price.toLocaleString()}${pnl}` +
+  el.innerHTML = `<b>${escapeHtml(r.date)} ${escapeHtml(r.type)}</b> ${r.qty}${qtyUnit()} @ ${r.price.toLocaleString()}${pnl}` +
     (r.note ? `<br>メモ: ${escapeHtml(r.note)}` : '') + sg;
 }
 
@@ -6059,8 +6249,7 @@ function reviewRetry() {
   let idx = reviewPos > 0 ? reviewRows[reviewPos - 1].idx : 0;
   let modeNote = '';
   if (next) {
-    const c = allCandles[next.idx];
-    const isNextOpen = c && Math.abs(next.price - c.open) < Math.abs(next.price - c.close);
+    const isNextOpen = isNextOpenTrade(next);
     idx = Math.max(idx, isNextOpen ? next.idx - 1 : next.idx);
     modeNote = isNextOpen ? '（この取引は翌日寄付約定でした）' : '（この取引は当日終値約定でした）';
   }
@@ -6069,11 +6258,15 @@ function reviewRetry() {
   showTradeToast(`🔁 ${toDateStr(allCandles[cursor].time)} の局面からやり直せます${modeNote}`);
 }
 
-function reviewExit() {
-  const wasActive = reviewActive;
+function closeReviewBar() {
   reviewActive = false;
   document.getElementById('review-bar').style.display = 'none';
   document.getElementById('rv-list').classList.remove('open');
+}
+
+function reviewExit() {
+  const wasActive = reviewActive;
+  closeReviewBar();
   // 先の期間を表示したままだと通常モードで先読みになるため、注目バーまでに戻す
   if (wasActive && cursor < maxCursor) {
     maxCursor = cursor;
@@ -6175,7 +6368,7 @@ function buildHistoryAI() {
 
   const execLabel = tExecMode === 'close' ? '当日終値' : '翌日寄付';
   const orderLabel = CLOSE_ORDER_LABEL[tCloseOrder] || tCloseOrder;
-  const fmtYen = v => (v > 0 ? '+' : '') + Math.round(v).toLocaleString() + '円';
+  const fmtYen = v => fmtMoney(v, true);
   const fmtSide = (label, s) => {
     const wr = s.count > 0 ? (s.wins / s.count * 100).toFixed(1) + '%' : '-';
     return `${label}: ${s.count}回 (${s.wins}勝${s.losses}敗 / 勝率 ${wr} / 損益 ${s.count ? fmtYen(s.pnl) : '-'})`;
@@ -6202,11 +6395,11 @@ function buildHistoryAI() {
 
   text += `#### トレード基本情報（アプリ集計済み）\n`;
   text += `* 対象銘柄: ${currentCode} (${stockName})\n`;
-  text += `* 取引ルール設定: 約定=${execLabel} / 返済順=${orderLabel} / 1単元=${getTradeUnit()}株\n`;
+  text += `* 取引ルール設定: 約定=${execLabel} / 返済順=${orderLabel} / 1単元=${getTradeUnit()}${qtyUnit()}\n`;
   text += `* 決済トレード数: ${totalCount}回 (${wins}勝 ${losses}敗${draws ? ` ${draws}分` : ''} / 勝率: ${winRate != null ? winRate.toFixed(1) + '%' : '-'})\n`;
-  text += `* 確定損益合計: ${fmtYen(totalPnl)} (総利益: +${grossWin.toLocaleString()}円 / 総損失: -${grossLoss.toLocaleString()}円)\n`;
-  text += `* PF: ${pf} / RR比: ${rr} (平均利益: ${avgWin != null ? '+' + avgWin.toLocaleString() + '円' : '-'} / 平均損失: ${avgLoss != null ? '-' + avgLoss.toLocaleString() + '円' : '-'})\n`;
-  text += `* 最大ドローダウン: ${totalCount ? (maxDD > 0 ? '-' + Math.round(maxDD).toLocaleString() + '円' : '0円') : '-'} / 平均保有期間: ${avgBars != null ? avgBars + '営業日' : '-'}\n`;
+  text += `* 確定損益合計: ${fmtYen(totalPnl)} (総利益: ${fmtMoney(grossWin, true)} / 総損失: ${fmtMoney(-grossLoss)})\n`;
+  text += `* PF: ${pf} / RR比: ${rr} (平均利益: ${avgWin != null ? fmtMoney(avgWin, true) : '-'} / 平均損失: ${avgLoss != null ? fmtMoney(-avgLoss) : '-'})\n`;
+  text += `* 最大ドローダウン: ${totalCount ? (maxDD > 0 ? fmtMoney(-maxDD) : fmtMoney(0)) : '-'} / 平均保有期間: ${avgBars != null ? avgBars + '営業日' : '-'}\n`;
   text += `* 売買別: ${fmtSide('買い決済', sideStats.buy)} | ${fmtSide('売り決済', sideStats.sell)}\n`;
 
   if (signRows.length) {
@@ -6222,11 +6415,11 @@ function buildHistoryAI() {
     const num = i + 1;
     const isClose = h.entry != null;
     text += `\n##### [No.${num}] ${toYYMMDD(h.time)} ${h.type}\n`;
-    text += `- 操作: ${h.type} / 数量: ${h.qty}株\n`;
-    text += `- 約定価格: ${h.price.toLocaleString()}円`;
+    text += `- 操作: ${h.type} / 数量: ${h.qty}${qtyUnit()}\n`;
+    text += `- 約定価格: ${fmtEntry(h.price)}${moneyUnit()}`;
     if (isClose) {
-      text += ` (建値: ${fmtEntry(h.entry)}円)\n`;
-      text += `- 損益: ${h.pnl > 0 ? '+' : ''}${h.pnl.toLocaleString()}円 (${h.pnlRate > 0 ? '+' : ''}${h.pnlRate}%)\n`;
+      text += ` (建値: ${fmtEntry(h.entry)}${moneyUnit()})\n`;
+      text += `- 損益: ${fmtMoney(h.pnl, true)} (${h.pnlRate > 0 ? '+' : ''}${h.pnlRate}%)\n`;
       if (h.holdingBars != null) {
         text += `- 保有期間: ${h.holdingBars}営業日${h.holdingDays != null ? ` (${h.holdingDays}日間)` : ''}\n`;
       }
@@ -6253,7 +6446,7 @@ function buildHistoryAI() {
       for (const [k, v] of Object.entries(h.mas)) {
         if (v != null) {
           const p = k.replace('ma', '');
-          const diff = h.candle ? (((h.candle.close - v) / v) * 100).toFixed(1) : null;
+          const diff = h.signalClose != null ? (((h.signalClose - v) / v) * 100).toFixed(1) : null;
           maParts.push(`SMA${p}:${v}${diff != null ? `(乖離:${diff > 0 ? '+' : ''}${diff}%)` : ''}`);
         }
       }
@@ -6265,7 +6458,7 @@ function buildHistoryAI() {
         else orderState = ' [交錯]';
       }
       if (maParts.length) {
-        text += `- 移動平均線${orderState}: ${maParts.join(', ')}\n`;
+        text += `- 移動平均線（判断日 ${toYYMMDD(h.signalTime)} 終値時点）${orderState}: ${maParts.join(', ')}\n`;
       }
     }
 
@@ -6419,7 +6612,6 @@ function buildStockSelect(filter) {
   const sel = document.getElementById('stock-select');
   const searchEl = document.getElementById('stock-search');
   const rawFilter = filter !== undefined ? filter : (searchEl ? searchEl.value : '');
-  const prev = sel.value || currentCode || '1801';
   sel.innerHTML = '';
   const q = rawFilter.trim().toLowerCase();
   let firstCode = null;
@@ -6459,16 +6651,30 @@ function buildStockSelect(filter) {
     }
   }
 
-  // 前の選択を復元、なければ先頭の銘柄
-  if (Array.from(sel.options).some(o => o.value === prev)) {
-    sel.value = prev;
-  } else if (firstCode) {
-    sel.value = firstCode;
+  // 表示中の銘柄が一覧にない場合は、選択待ちの項目を先頭に置く（一覧とチャートの食い違いを防ぐ）
+  const codes = Array.from(sel.options).map(o => o.value);
+  if (codes.includes(currentCode)) {
+    sel.value = currentCode;
+  } else {
+    const ph = document.createElement('option');
+    ph.value = '';
+    ph.disabled = true;
+    ph.textContent = codes.length ? `${codes.length}件から選択` : '該当なし';
+    sel.insertBefore(ph, sel.firstChild);
+    sel.value = '';
   }
+  return codes;
+}
+
+/** 選択欄を表示中の銘柄に合わせる */
+function syncStockSelect() {
+  const sel = document.getElementById('stock-select');
+  if (!sel) return;
+  sel.value = currentCode;
+  if (sel.value !== currentCode || sel.options[0]?.value === '') buildStockSelect();
 }
 
 function pickRandomStock() {
-  const sel = document.getElementById('stock-select');
   const searchEl = document.getElementById('stock-search');
   // 抽選範囲はカテゴリのみで決定（検索欄の入力には左右されない）
   const pool = Object.keys(STOCK_INFO).filter(c =>
@@ -6481,7 +6687,6 @@ function pickRandomStock() {
     searchEl.value = '';
     buildStockSelect('');
   }
-  if (sel) sel.value = nextCode;
   switchStock(nextCode);
 }
 
@@ -6489,18 +6694,16 @@ function onCategoryChange(cat) {
   currentCategory = cat || 'all';
   const searchEl = document.getElementById('stock-search');
   buildStockSelect(searchEl ? searchEl.value : '');
-  const sel = document.getElementById('stock-select');
   // 現在の銘柄が選択カテゴリに含まれない場合は、カテゴリ内の銘柄へランダム切替
-  if (sel.value && sel.value !== currentCode) {
+  if (currentCategory !== 'all' && getStockCategory(currentCode) !== currentCategory) {
     pickRandomStock();
   }
 }
 
 function filterStocks(val) {
-  buildStockSelect(val);
-  // フィルタ後に1銘柄しか残らなければ自動でチャートを切替
-  const sel = document.getElementById('stock-select');
-  if (sel.options.length === 1) switchStock(sel.value);
+  const codes = buildStockSelect(val);
+  // フィルタ後に1銘柄しか残らなければ自動でチャートを切替（取引中は一覧から選んだときだけ切替）
+  if (codes.length === 1 && !hasTradeData()) switchStock(codes[0]);
 }
 
 /* ======================================================
@@ -6521,9 +6724,19 @@ buildStockSelect();
 document.getElementById('exec-mode').value = tExecMode;
 document.getElementById('close-order').value = tCloseOrder;
 initChart();
-const stockCodes = Object.keys(STOCK_INFO).filter(c => currentCategory === 'all' || getStockCategory(c) === currentCategory);
-const randomCode = stockCodes[Math.floor(Math.random() * stockCodes.length)];
-switchStock(randomCode);
+(async () => {
+  const saved = readSession();
+  let restored = false;
+  if (saved && confirm(`前回の取引（${saved.code} ${STOCK_INFO[saved.code].name}）が残っています。続きから再開しますか？`)) {
+    restored = await restoreSession(saved);
+    if (!restored) alert('前回の取引は、株価データの期間が変わったため復元できませんでした');
+  }
+  sessionReady = true;
+  if (restored) return;
+  const stockCodes = Object.keys(STOCK_INFO).filter(c => currentCategory === 'all' || getStockCategory(c) === currentCategory);
+  await switchStock(stockCodes[Math.floor(Math.random() * stockCodes.length)], true);
+  saveSession();
+})();
 </script>
 </body>
 </html>

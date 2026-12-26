@@ -1,4 +1,4 @@
-$dataDir = "c:\Users\tsuyoshi_tsuchiya\.gemini\antigravity\scratch\chart_rousoku_app\data"
+$dataDir = Join-Path $PSScriptRoot "data"
 $files = @('INDEX_BTC.js','INDEX_ETH.js','INDEX_WTI.js','INDEX_GOLD.js','INDEX_N225.js','INDEX_USDJPY.js','INDEX_EURJPY.js','INDEX_DJI.js','INDEX_GSPC.js','INDEX_IXIC.js','INDEX_TOPX.js')
 foreach ($f in $files) {
     $path = Join-Path $dataDir $f
